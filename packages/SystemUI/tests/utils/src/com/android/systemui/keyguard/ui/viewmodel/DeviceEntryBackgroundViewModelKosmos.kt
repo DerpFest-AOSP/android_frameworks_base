@@ -51,6 +51,8 @@ val Kosmos.deviceEntryBackgroundViewModel by Fixture {
         lockscreenToDozingTransitionViewModel = lockscreenToDozingTransitionViewModel,
         lockscreenToGlanceableHubTransitionViewModel =
             lockscreenToGlanceableHubTransitionViewModel,
+        lockscreenToPrimaryBouncerTransitionViewModel =
+            lockscreenToPrimaryBouncerTransitionViewModel,
         glanceableHubToAodTransitionViewModel = glanceableHubToAodTransitionViewModel,
         glanceableHubToLockscreenTransitionViewModel = glanceableHubToLockscreenTransitionViewModel,
         sceneInteractor = { sceneInteractor },
