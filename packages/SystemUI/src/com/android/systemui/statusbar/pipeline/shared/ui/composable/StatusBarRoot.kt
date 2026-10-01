@@ -575,36 +575,60 @@ private fun addStartSideComposable(
                     }
 
             setContent {
-                val statusBarBoundsViewModel =
-                    rememberViewModel("HomeStatusBar.Bounds") {
-                        statusBarViewModel.statusBarBoundsViewModelFactory.create(
-                            startSideContainerView = startSideContainerView,
-                            clockView = clockView,
-                        )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val statusBarBoundsViewModel =
+                        rememberViewModel("HomeStatusBar.Bounds") {
+                            statusBarViewModel.statusBarBoundsViewModelFactory.create(
+                                startSideContainerView = startSideContainerView,
+                                clockView = clockView,
+                            )
+                        }
+
+                    var clockViewModel: ClockViewModel? = null
+                    if (showDate || ClockModernization.isEnabled) {
+                        clockViewModel =
+                            rememberViewModel("HomeStatusBar.Clock") {
+                                clockViewModelFactory.create(AmPmStyle.Gone)
+                            }
                     }
 
-                var clockViewModel: ClockViewModel? = null
-                if (showDate || ClockModernization.isEnabled) {
-                    clockViewModel =
-                        rememberViewModel("HomeStatusBar.Clock") {
-                            clockViewModelFactory.create(AmPmStyle.Gone)
+                    if (ClockModernization.isEnabled) {
+                        clockView.visibility = View.GONE
+                        WithAdaptiveTint(
+                            isDarkProvider = { bounds ->
+                                statusBarViewModel.areaDark.isDarkTheme(bounds)
+                            }
+                        ) { tint ->
+                            Clock(
+                                clockViewModel = checkNotNull(clockViewModel),
+                                textColor = tint,
+                                modifier =
+                                    Modifier.padding(end = 2.dp)
+                                        // Keep the clock's space reserved while it's hidden.
+                                        .alpha(if (statusBarViewModel.isComposeClockVisible) 1f else 0f)
+                                        .wrapContentSize()
+                                        .onGloballyPositioned { coordinates ->
+                                            val boundsInWindow = coordinates.boundsInWindow()
+                                            val bounds =
+                                                Rect(
+                                                    boundsInWindow.left.toInt(),
+                                                    boundsInWindow.top.toInt(),
+                                                    boundsInWindow.right.toInt(),
+                                                    boundsInWindow.bottom.toInt(),
+                                                )
+                                            statusBarBoundsViewModel.updateComposeClockBounds(bounds)
+                                        },
+                            )
                         }
-                }
+                    }
 
-                if (ClockModernization.isEnabled) {
-                    clockView.visibility = View.GONE
-                    WithAdaptiveTint(
-                        isDarkProvider = { bounds ->
-                            statusBarViewModel.areaDark.isDarkTheme(bounds)
-                        }
-                    ) { tint ->
-                        Clock(
-                            clockViewModel = checkNotNull(clockViewModel),
-                            textColor = tint,
+                    if (showDate) {
+                        VariableDayDate(
+                            longerDateText = checkNotNull(clockViewModel).longerDateText,
+                            shorterDateText = clockViewModel.shorterDateText,
+                            textColor = colorAttr(R.attr.wallpaperTextColor),
                             modifier =
-                                Modifier.padding(end = 2.dp)
-                                    // Keep the clock's space reserved while it's hidden.
-                                    .alpha(if (statusBarViewModel.isComposeClockVisible) 1f else 0f)
+                                Modifier.padding(horizontal = 4.dp)
                                     .wrapContentSize()
                                     .onGloballyPositioned { coordinates ->
                                         val boundsInWindow = coordinates.boundsInWindow()
@@ -615,85 +639,67 @@ private fun addStartSideComposable(
                                                 boundsInWindow.right.toInt(),
                                                 boundsInWindow.bottom.toInt(),
                                             )
-                                        statusBarBoundsViewModel.updateComposeClockBounds(bounds)
+                                        statusBarBoundsViewModel.updateDateBounds(bounds)
                                     },
                         )
                     }
-                }
 
-                if (showDate) {
-                    VariableDayDate(
-                        longerDateText = checkNotNull(clockViewModel).longerDateText,
-                        shorterDateText = clockViewModel.shorterDateText,
-                        textColor = colorAttr(R.attr.wallpaperTextColor),
-                        modifier =
-                            Modifier.padding(horizontal = 4.dp)
-                                .wrapContentSize()
-                                .onGloballyPositioned { coordinates ->
-                                    val boundsInWindow = coordinates.boundsInWindow()
-                                    val bounds =
-                                        Rect(
-                                            boundsInWindow.left.toInt(),
-                                            boundsInWindow.top.toInt(),
-                                            boundsInWindow.right.toInt(),
-                                            boundsInWindow.bottom.toInt(),
-                                        )
-                                    statusBarBoundsViewModel.updateDateBounds(bounds)
-                                },
-                    )
-                }
+                    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                    val density = context.resources.displayMetrics.density
 
-                val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-                val density = context.resources.displayMetrics.density
+                    val chipsMaxWidth: Dp =
+                        remember(
+                            appHandlesViewModel.appHandleBounds,
+                            statusBarBoundsViewModel.startSideContainerBounds,
+                            statusBarBoundsViewModel.dateBounds,
+                            statusBarBoundsViewModel.clockBounds,
+                            statusBarViewModel.dynamicIslandBounds,
+                            isRtl,
+                            density,
+                        ) {
+                            chipsMaxWidth(
+                                appHandles = appHandlesViewModel.appHandleBounds,
+                                startSideContainerBounds =
+                                    statusBarBoundsViewModel.startSideContainerBounds,
+                                dateBounds = statusBarBoundsViewModel.dateBounds,
+                                clockBounds = statusBarBoundsViewModel.clockBounds,
+                                islandBounds = statusBarViewModel.dynamicIslandBounds,
+                                isRtl = isRtl,
+                                density = density,
+                            )
+                        }
 
-                val chipsMaxWidth: Dp =
-                    remember(
-                        appHandlesViewModel.appHandleBounds,
-                        statusBarBoundsViewModel.startSideContainerBounds,
-                        statusBarBoundsViewModel.dateBounds,
-                        statusBarBoundsViewModel.clockBounds,
-                        statusBarViewModel.dynamicIslandBounds,
-                        isRtl,
-                        density,
-                    ) {
-                        chipsMaxWidth(
-                            appHandles = appHandlesViewModel.appHandleBounds,
-                            startSideContainerBounds =
-                                statusBarBoundsViewModel.startSideContainerBounds,
-                            dateBounds = statusBarBoundsViewModel.dateBounds,
-                            clockBounds = statusBarBoundsViewModel.clockBounds,
-                            islandBounds = statusBarViewModel.dynamicIslandBounds,
-                            isRtl = isRtl,
-                            density = density,
+                    val axEnabled by
+                        axDynamicBarChipViewModel.interactor.settings.isEnabled.collectAsState()
+                    val barState by axDynamicBarChipViewModel.chipState.collectAsState()
+                    if (axEnabled) {
+                        // chipsMaxWidth is 0 until the clock and start-side bounds are measured, and
+                        // also when that measurement is missed. A max of 0 collapses the chip.
+                        // A call pill stays at least CallMinWidth so the tap misses the proximity
+                        // sensor.
+                        val callOnBar =
+                            (barState?.notificationAlert ?: barState?.event) is IslandEvent.Call
+                        val dynamicBarMaxWidth =
+                            if (callOnBar) maxOf(chipsMaxWidth, CallMinWidth)
+                            else chipsMaxWidth.coerceAtLeast(25.dp)
+                        AxDynamicBarChip(
+                            viewModel = axDynamicBarChipViewModel,
+                            modifier = Modifier.widthIn(max = dynamicBarMaxWidth),
                         )
                     }
-
-                val axEnabled by axDynamicBarChipViewModel.interactor.settings.isEnabled.collectAsState()
-                val barState by axDynamicBarChipViewModel.chipState.collectAsState()
-                if (axEnabled) {
-                    // chipsMaxWidth is 0 until the clock and start-side bounds are measured, and
-                    // also when that measurement is missed. A max of 0 collapses the chip.
-                    // A call pill stays at least CallMinWidth so the tap misses the proximity sensor.
-                    val callOnBar =
-                        (barState?.notificationAlert ?: barState?.event) is IslandEvent.Call
-                    val dynamicBarMaxWidth =
-                        if (callOnBar) maxOf(chipsMaxWidth, CallMinWidth)
-                        else chipsMaxWidth.coerceAtLeast(25.dp)
-                    AxDynamicBarChip(
-                        viewModel = axDynamicBarChipViewModel,
-                        modifier = Modifier.widthIn(max = dynamicBarMaxWidth),
-                    )
-                }
-                val chipsVisibilityModel = statusBarViewModel.ongoingActivityChips
-                val shouldHideLegacyScreenRecordChip =
-                    statusBarViewModel.dynamicIslandChips.any { it.chipId == PopupChipId.ScreenRecord }
-                if (chipsVisibilityModel.areChipsAllowed && !shouldHideLegacyScreenRecordChip) {
-                    OngoingActivityChips(
-                        chips = chipsVisibilityModel.chips,
-                        iconViewStore = iconViewStore,
-                        onChipBoundsChanged = statusBarViewModel::onChipBoundsChanged,
-                        modifier = Modifier.sysUiResTagContainer().widthIn(max = chipsMaxWidth),
-                    )
+                    val chipsVisibilityModel = statusBarViewModel.ongoingActivityChips
+                    val shouldHideLegacyScreenRecordChip =
+                        statusBarViewModel.dynamicIslandChips.any {
+                            it.chipId == PopupChipId.ScreenRecord
+                        }
+                    if (chipsVisibilityModel.areChipsAllowed && !shouldHideLegacyScreenRecordChip) {
+                        OngoingActivityChips(
+                            chips = chipsVisibilityModel.chips,
+                            iconViewStore = iconViewStore,
+                            onChipBoundsChanged = statusBarViewModel::onChipBoundsChanged,
+                            modifier = Modifier.sysUiResTagContainer().widthIn(max = chipsMaxWidth),
+                        )
+                    }
                 }
             }
         }
