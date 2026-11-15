@@ -81,10 +81,11 @@ public class NotificationBackgroundView extends View implements Dumpable,
     private final int convexR = 9;
     private final int concaveR = 22;
     private BackgroundBlurDrawable mBackgroundBlurDrawable;
+    private boolean mBlurBackgroundEnabled;
     // When true, the blur region is forced to alpha 0 (dropped from the aggregator) but kept around.
     private boolean mBlurRegionSuppressed;
-    @VisibleForTesting
-    protected View.OnAttachStateChangeListener mOnAttachStateChangeListener;
+    private int mBlurViewAlpha = 255;
+    private final Rect mBlurBounds = new Rect();
 
     // True only if the dismiss button is visible.
     private boolean mDrawDismissButtonCutout = false;
@@ -133,7 +134,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
                 // A suppressed blur drawable is kept alive at alpha 0 and would
                 // replace the solid fill, so the row draws fully transparent.
                 if (shouldDrawBlur()) {
-                    draw(canvas, mBackgroundBlurDrawable);
+                    drawBlur(canvas, null);
                 } else {
                     draw(canvas, mBackground);
                 }
@@ -151,8 +152,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
                 canvas.clipPath(calculateDismissButtonCutoutPath(backgroundBounds));
             }
             if (shouldDrawBlur()) {
-                mBackgroundBlurDrawable.setBounds(backgroundBounds);
-                mBackgroundBlurDrawable.draw(canvas);
+                drawBlur(canvas, backgroundBounds);
             } else if (mBackground != null) {
                 mBackground.setBounds(backgroundBounds);
                 mBackground.draw(canvas);
@@ -189,9 +189,34 @@ public class NotificationBackgroundView extends View implements Dumpable,
         return path;
     }
 
+    private void drawBlur(Canvas canvas, @Nullable Rect backgroundBounds) {
+        final Rect bounds = mBlurBounds;
+        if (backgroundBounds != null) {
+            bounds.set(backgroundBounds);
+        } else {
+            computeBackgroundBounds(bounds);
+        }
+        if (!mExpandAnimationRunning) {
+            bounds.top = Math.max(bounds.top, Math.max(mClipTopAmount, mTopOverlap));
+            bounds.bottom = Math.min(bounds.bottom,
+                    getActualHeight() - Math.max(mClipBottomAmount, mBottomOverlap));
+        }
+        mBackgroundBlurDrawable.setBounds(bounds);
+        if (bounds.isEmpty()) {
+            return;
+        }
+        mBackgroundBlurDrawable.draw(canvas);
+    }
+
     private Rect calculateBackgroundBounds() {
         NotificationAddXOnHoverToDismiss.isUnexpectedlyInLegacyMode();
 
+        final Rect bounds = new Rect();
+        computeBackgroundBounds(bounds);
+        return bounds;
+    }
+
+    private void computeBackgroundBounds(Rect out) {
         int top = 0;
         int bottom = getActualHeight();
         if (mBottomIsRounded
@@ -212,7 +237,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
             right = (int) (left + actualWidth);
         }
 
-        return new Rect(left, top, right, bottom);
+        out.set(left, top, right, bottom);
     }
 
     /**
@@ -345,54 +370,76 @@ public class NotificationBackgroundView extends View implements Dumpable,
             Assert.isMainThread();
         }
 
-        if (enabled && mBackgroundBlurDrawable == null) {
-            if (mOnAttachStateChangeListener != null) {
-                removeOnAttachStateChangeListener(mOnAttachStateChangeListener);
-            }
-            mOnAttachStateChangeListener =
-                    new OnAttachStateChangeListener() {
-                        @Override
-                        public void onViewAttachedToWindow(View view) {
-                            Assert.isMainThread();
-                            if (mBackgroundBlurDrawable == null) {
-                                mBackgroundBlurDrawable =
-                                        view.getViewRootImpl().createBackgroundBlurDrawable();
-                                mBackgroundBlurDrawable.setBlurRadius(
-                                        getResources().getDimensionPixelSize(
-                                                R.dimen.notification_background_blur_radius));
-                                mBackgroundBlurDrawable.setXfermode(null);
-                                mBackgroundBlurDrawable.setCallback(
-                                        NotificationBackgroundView.this);
-                                mBackgroundBlurDrawable.setColor(
-                                        mTintColor != 0 ? mTintColor : mNormalColor);
-                                if (mBlurRegionSuppressed) {
-                                    mBackgroundBlurDrawable.setAlpha(0);
-                                }
-
-                                updateBackgroundRadii();
-                                invalidate();
-                            }
-                            NotificationBackgroundView.this.removeOnAttachStateChangeListener(this);
-                            mOnAttachStateChangeListener = null;
-                        }
-
-                        @Override
-                        public void onViewDetachedFromWindow(View view) {}
-                    };
-            addOnAttachStateChangeListener(mOnAttachStateChangeListener);
-
+        if (mBlurBackgroundEnabled == enabled) {
+            return;
+        }
+        mBlurBackgroundEnabled = enabled;
+        if (enabled) {
             if (isAttachedToWindow()) {
-                mOnAttachStateChangeListener.onViewAttachedToWindow(this);
+                createBlurDrawable();
             }
-        } else if (!enabled) {
-            if (mOnAttachStateChangeListener != null) {
-                removeOnAttachStateChangeListener(mOnAttachStateChangeListener);
-                mOnAttachStateChangeListener = null;
-            }
-            if (mBackgroundBlurDrawable != null) {
-                mBackgroundBlurDrawable.setCallback(null);
-            }
-            mBackgroundBlurDrawable = null;
+            // Otherwise created in onAttachedToWindow.
+        } else {
+            releaseBlurDrawable();
+        }
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (mBlurBackgroundEnabled) {
+            createBlurDrawable();
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        releaseBlurDrawable();
+        super.onDetachedFromWindow();
+    }
+
+    private void createBlurDrawable() {
+        if (mBackgroundBlurDrawable != null || getViewRootImpl() == null) {
+            return;
+        }
+        mBackgroundBlurDrawable = getViewRootImpl().createBackgroundBlurDrawable();
+        mBackgroundBlurDrawable.setBlurRadius(
+                getResources().getDimensionPixelSize(R.dimen.notification_background_blur_radius));
+        mBackgroundBlurDrawable.setXfermode(null);
+        mBackgroundBlurDrawable.setCallback(this);
+        mBackgroundBlurDrawable.setColor(mTintColor != 0 ? mTintColor : mNormalColor);
+        updateBlurAlpha();
+        updateBackgroundRadii();
+        invalidate();
+    }
+
+    private void releaseBlurDrawable() {
+        if (mBackgroundBlurDrawable == null) {
+            return;
+        }
+        mBackgroundBlurDrawable.setVisible(false, false);
+        mBackgroundBlurDrawable.setCallback(null);
+        mBackgroundBlurDrawable = null;
+        invalidate();
+    }
+
+    private void updateBlurAlpha() {
+        if (mBackgroundBlurDrawable == null) {
+            return;
+        }
+        final int alpha = mBlurRegionSuppressed ? 0 : mDrawableAlpha * mBlurViewAlpha / 255;
+        mBackgroundBlurDrawable.setAlpha(alpha);
+    }
+
+    public void setBlurViewAlpha(float alpha) {
+        final int blurViewAlpha = Math.round(Math.max(0f, Math.min(1f, alpha)) * 255);
+        if (mBlurViewAlpha == blurViewAlpha) {
+            return;
+        }
+        mBlurViewAlpha = blurViewAlpha;
+        if (mBackgroundBlurDrawable != null && !mExpandAnimationRunning) {
+            updateBlurAlpha();
+            invalidate();
         }
     }
 
@@ -511,9 +558,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
             return;
         }
         mBackground.setAlpha(drawableAlpha);
-        if (mBackgroundBlurDrawable != null) {
-            mBackgroundBlurDrawable.setAlpha(mBlurRegionSuppressed ? 0 : drawableAlpha);
-        }
+        updateBlurAlpha();
     }
 
     /** Drops the blur region without tearing down the drawable; blur regions ignore ancestor alpha. */
@@ -523,7 +568,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
         }
         mBlurRegionSuppressed = suppressed;
         if (mBackgroundBlurDrawable != null) {
-            mBackgroundBlurDrawable.setAlpha(suppressed ? 0 : mDrawableAlpha);
+            updateBlurAlpha();
             invalidate();
         }
     }
