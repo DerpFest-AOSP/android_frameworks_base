@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import com.android.app.tracing.FlowTracing.traceEach
 import com.android.app.tracing.TrackGroupUtils.trackGroup
 import com.android.systemui.Flags
+import com.android.systemui.axdynamicbar.ui.AxDynamicBarChipViewModel
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.desktop.domain.interactor.DesktopInteractor
 import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.DisplayAware
@@ -348,6 +349,7 @@ constructor(
     private val scrollToTopInteractor: ScrollToTopInteractor,
     private val headsUpNotificationInteractor: HeadsUpNotificationInteractor,
     private val secureSettingsRepository: SecureSettingsRepository,
+    axDynamicBarChipViewModel: AxDynamicBarChipViewModel,
 ) : HomeStatusBarViewModel, HydratedActivatable(enableEnqueuedActivations = true) {
 
     val logger = loggerFactory.getOrCreate(logBufferName(thisDisplayId), 60)
@@ -608,8 +610,9 @@ constructor(
         combine(
             hasOngoingActivityChips,
             statusBarVisibilityInteractor.canShowOngoingActivityChips,
-        ) { hasChips, canShowChips ->
-            hasChips && canShowChips
+            axDynamicBarChipViewModel.isShowingOnStatusBar,
+        ) { hasChips, canShowChips, axChipShowing ->
+            (hasChips && canShowChips) || axChipShowing
         }
 
     override val hideStartSideContentForHeadsUp: Flow<Boolean> =
