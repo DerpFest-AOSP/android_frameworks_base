@@ -56,7 +56,7 @@ import com.android.systemui.qs.footer.ui.viewmodel.FooterActionsDataUsageViewMod
 import com.android.systemui.qs.panels.dagger.PaginatedBaseLayoutType
 import com.android.systemui.qs.panels.ui.compose.Dimensions.FooterHeight
 import com.android.systemui.qs.panels.ui.compose.Dimensions.InterPageSpacing
-import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberQSPanelStyle
+import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberQsIconGrid
 import com.android.systemui.qs.panels.ui.compose.toolbar.EditModeButton
 import com.android.systemui.qs.panels.ui.viewmodel.PaginatedGridViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.TileViewModel
@@ -91,7 +91,7 @@ constructor(
                 delegateGridLayout.viewModelFactory.create()
             }
 
-        val classicStyle = rememberQSPanelStyle()
+        val classicStyle = rememberQsIconGrid()
         val classicColumns = viewModel.classicColumns
         val rows = if (classicStyle) viewModel.classicRows else viewModel.rows
         val pages =

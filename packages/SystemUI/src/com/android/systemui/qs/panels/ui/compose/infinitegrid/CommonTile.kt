@@ -288,6 +288,8 @@ fun LargeTileContent(
     textScale: () -> Float = { 1f },
     toggleClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    labelStyle: TextStyle? = null,
+    secondaryLabelStyle: TextStyle? = null,
 ) {
     val isDualTarget = toggleClick != null
     Row(
@@ -347,6 +349,8 @@ fun LargeTileContent(
             colors = colors,
             accessibilityUiState = accessibilityUiState,
             isVisible = isVisible,
+            labelStyle = labelStyle,
+            secondaryLabelStyle = secondaryLabelStyle,
             modifier = Modifier.weight(1f).bounceScale(TransformOrigin(0f, .5f), textScale),
         )
 
@@ -369,14 +373,18 @@ fun LargeTileLabels(
     modifier: Modifier = Modifier,
     isVisible: () -> Boolean = { true },
     accessibilityUiState: AccessibilityUiState? = null,
+    labelStyle: TextStyle? = null,
+    secondaryLabelStyle: TextStyle? = null,
 ) {
     val animatedLabelColor by animateColorAsState(colors.label, label = "QSTileLabelColor")
     val animatedSecondaryLabelColor by
         animateColorAsState(colors.secondaryLabel, label = "QSTileSecondaryLabelColor")
+    val resolvedLabelStyle = labelStyle ?: MaterialTheme.typography.titleSmallEmphasized
+    val resolvedSecondaryStyle = secondaryLabelStyle ?: MaterialTheme.typography.labelMedium
     Column(verticalArrangement = Arrangement.Center, modifier = modifier.fillMaxHeight()) {
         TileLabel(
             text = label,
-            style = MaterialTheme.typography.titleSmallEmphasized,
+            style = resolvedLabelStyle,
             color = { animatedLabelColor },
             isVisible = isVisible,
         )
@@ -384,7 +392,7 @@ fun LargeTileLabels(
             TileLabel(
                 secondaryLabel ?: "",
                 color = { animatedSecondaryLabelColor },
-                style = MaterialTheme.typography.labelMedium,
+                style = resolvedSecondaryStyle,
                 isVisible = isVisible,
                 modifier =
                     Modifier.thenIf(

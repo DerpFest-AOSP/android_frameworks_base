@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Arrangement.spacedBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
@@ -118,6 +119,7 @@ import com.android.systemui.qs.panels.ui.viewmodel.TileUiState
 import com.android.systemui.qs.panels.ui.viewmodel.TileViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.toIconProvider
 import com.android.systemui.qs.panels.ui.viewmodel.toUiState
+import com.android.systemui.qs.panels.shared.model.QsTileStyle
 import com.android.systemui.qs.pipeline.shared.TileSpec
 import com.android.systemui.qs.tileimpl.QSTileImpl
 import com.android.systemui.qs.ui.composable.QuickSettingsShade
@@ -130,6 +132,7 @@ import com.android.systemui.shade.ui.composable.DualShadeMotion
 import com.android.systemui.shade.ui.composable.LocalDualShadeMotion
 import com.android.systemui.shade.ui.composable.dualShadeControlGesture
 import com.android.systemui.shade.ui.composable.dualShadePress
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import platform.test.motion.compose.values.MotionTestValueKey
 import platform.test.motion.compose.values.motionTestValues
@@ -204,28 +207,66 @@ fun ContentScope.Tile(
                 tile.state.collect { value = it.toIconProvider() }
             }
 
-        val colors = TileDefaults.getColorForState(uiState, iconOnly)
         val hapticsViewModel: TileHapticsViewModel =
             rememberViewModel(traceName = "TileHapticsViewModel") {
                 tileHapticsViewModelFactory.create(tile)
             }
 
         val classicStyle = rememberQSPanelStyle()
+        // Read on every tile so a settings change recomposes. Classic circles ignore the look.
+        val selectedTileStyle = rememberQSTileStyle()
+        val tileStyle = if (classicStyle) QsTileStyle.STOCK else selectedTileStyle
+        val shapes = tileStyle == QsTileStyle.SHAPES
+        val iconGrid = classicStyle || shapes
+        val stockColors = TileDefaults.getColorForState(uiState, iconOnly)
+        val colors =
+            styledTileColors(tileStyle, uiState.visualState, iconOnly) ?: stockColors
 
-        if (tile.spec.spec == "sound" && !iconOnly && !classicStyle) {
+        if (tile.spec.spec == "sound" && !iconOnly && !classicStyle && !shapes) {
             QSTileRingerSlider()
             return@trace
         }
         val iconShapeKey = rememberQSTileIconShapeKey()
         val labelHide = classicStyle && rememberQSTileLabelHide()
         val tileAnimationStyle = rememberQSTileAnimationStyle()
-        val tileHeight = if (classicStyle && !labelHide) TileHeight + 8.dp else TileHeight
+        val tileHeight = if ((classicStyle && !labelHide) || shapes) TileHeight + 8.dp else TileHeight
 
         val shapeMode = rememberTileShapeMode()
-        val wantCircle = shapeMode == 3 && iconOnly
+        val wantCircle = shapeMode == 3 && iconOnly && tileStyle == QsTileStyle.STOCK
+        val active = uiState.visualState == STATE_ACTIVE
+        val accent = MaterialTheme.colorScheme.primary
+        val cornerRadius = TileDefaults.tileRadius(uiState, shapeMode, tileStyle)
+        val blueprintLabel = blueprintLabelStyle()
+        val blueprintSecondary = blueprintSecondaryStyle()
+        val bentoLabel = bentoLabelStyle()
 
         // TODO(b/361789146): Draw the shapes instead of clipping
-        val tileShape by TileDefaults.animateTileShapeAsState(uiState, shapeMode)
+        val tileShape by TileDefaults.animateTileShapeAsState(uiState, shapeMode, tileStyle)
+        // Glow, raise, and the outline sit outside the tile clip so the stroke isn't cut in half.
+        val styleModifier =
+            when (tileStyle) {
+                QsTileStyle.NEON ->
+                    Modifier.neonGlow(active, cornerRadius, accent)
+                        .styleOutline(
+                            active,
+                            tileShape,
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = .12f),
+                            if (active) 1.5.dp else 1.dp,
+                            accent,
+                        )
+                QsTileStyle.BLUEPRINT ->
+                    Modifier.styleOutline(
+                        active,
+                        tileShape,
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = .18f),
+                        1.dp,
+                        accent,
+                    )
+                QsTileStyle.SOFT -> Modifier.softRaise(active, tileShape)
+                else -> Modifier
+            }
+        val fillModifier =
+            if (tileStyle == QsTileStyle.SOFT) Modifier.softInset(active, tileShape) else Modifier
         val dualShadeMotion = LocalDualShadeMotion.current
         val animatedColor by
             animateColorAsState(
@@ -243,10 +284,10 @@ fun ContentScope.Tile(
         // (transparent, unrounded) and a separate circular clickable is drawn centered within it.
         val backgroundBrush = colors.backgroundBrush
         val outerShape: RoundedCornerShape =
-            if (wantCircle && !classicStyle) RoundedCornerShape(0.dp) else tileShape
+            if (wantCircle && !iconGrid) RoundedCornerShape(0.dp) else tileShape
         val outerColor: () -> Color =
             when {
-                wantCircle || classicStyle -> ({ Color.Transparent })
+                wantCircle || iconGrid -> ({ Color.Transparent })
                 backgroundBrush != null -> ({ Color.Transparent })
                 else -> ({ animatedColor })
             }
@@ -257,7 +298,8 @@ fun ContentScope.Tile(
             val marginBottom =
                 with(LocalDensity.current) { QuickSettingsShade.Dimensions.VerticalPadding.toPx() }
 
-            val animatedCornerRadius by animateDpAsState(TileDefaults.tileRadius(uiState, shapeMode))
+            val animatedCornerRadius by
+                animateDpAsState(TileDefaults.tileRadius(uiState, shapeMode, tileStyle))
 
             val inactiveCornerRadius = InactiveIconCornerRadius
             surfaceRevealModifier =
@@ -295,13 +337,14 @@ fun ContentScope.Tile(
                 shape = outerShape,
                 squishiness = squishiness,
                 hapticsViewModel = hapticsViewModel,
-                classicStyle = classicStyle,
+                classicStyle = iconGrid,
                 modifier =
                     modifier
                         .dualShadePress(interactionSource)
                         .dualShadeControlGesture()
                         .then(surfaceRevealModifier)
-                        .thenIf(backgroundBrush != null && !wantCircle && !classicStyle) {
+                        .then(styleModifier)
+                        .thenIf(backgroundBrush != null && !wantCircle && !iconGrid) {
                             Modifier.background(requireNotNull(backgroundBrush), outerShape)
                         }
                         .thenIf(!wantCircle) {
@@ -314,7 +357,7 @@ fun ContentScope.Tile(
                         .fillMaxWidth()
                         .tileToggleAnimation(uiState.visualState, tileAnimationStyle)
                         // Pin height for circle/classic; otherwise QQS max-height stretches rows.
-                        .thenIf(classicStyle || wantCircle) { Modifier.height(tileHeight) }
+                        .thenIf(iconGrid || wantCircle) { Modifier.height(tileHeight) }
                         .thenIf(dualShadeMotion == null) {
                             Modifier.bounceable(
                                 currentBounceableInfo.bounceable,
@@ -385,7 +428,28 @@ fun ContentScope.Tile(
                     }
                 }
 
-                if (wantCircle || classicStyle) {
+                val displayLabel =
+                    if (tileStyle == QsTileStyle.BLUEPRINT) {
+                        uiState.label.uppercase(Locale.getDefault())
+                    } else {
+                        uiState.label
+                    }
+                val displaySecondary =
+                    if (tileStyle == QsTileStyle.BLUEPRINT) {
+                        uiState.secondaryLabel.uppercase(Locale.getDefault())
+                    } else {
+                        uiState.secondaryLabel
+                    }
+                val labelStyle =
+                    when (tileStyle) {
+                        QsTileStyle.BLUEPRINT -> blueprintLabel
+                        QsTileStyle.BENTO -> bentoLabel
+                        else -> null
+                    }
+                val secondaryLabelStyle =
+                    if (tileStyle == QsTileStyle.BLUEPRINT) blueprintSecondary else null
+
+                if (wantCircle || iconGrid) {
                     // Draw a standalone circular clickable centered in the tile's bounds. The
                     // outer expandable container was made transparent/unrounded above, so this is
                     // the only visible/clickable surface for the tile. Classic tiles paint their
@@ -396,7 +460,7 @@ fun ContentScope.Tile(
                             modifier =
                                 Modifier.size(tileHeight)
                                     .align(Alignment.Center)
-                                    .thenIf(!classicStyle) {
+                                    .thenIf(wantCircle) {
                                         Modifier.clip(CircleShape)
                                             .then(
                                                 if (backgroundBrush != null) {
@@ -421,28 +485,40 @@ fun ContentScope.Tile(
                                     .tileTestTag(iconOnly)
                         ) {
                             val iconProvider: Context.() -> Icon = { getTileIcon(icon = icon) }
-                            if (classicStyle) {
-                                ClassicTileContent(
-                                    label = uiState.label,
-                                    iconProvider = iconProvider,
-                                    iconShapeKey = iconShapeKey,
-                                    colors = colors,
-                                    labelHide = labelHide,
-                                    tileState = uiState.visualState,
-                                    modifier =
-                                        Modifier.align(Alignment.Center).bounceScale {
-                                            currentBounceableInfo.bounceable.iconBounceScale
-                                        },
-                                )
-                            } else {
-                                SmallTileContent(
-                                    iconProvider = iconProvider,
-                                    color = colors.icon,
-                                    modifier =
-                                        Modifier.align(Alignment.Center).bounceScale {
-                                            currentBounceableInfo.bounceable.iconBounceScale
-                                        },
-                                )
+                            val iconBounce =
+                                Modifier.align(Alignment.Center).bounceScale {
+                                    currentBounceableInfo.bounceable.iconBounceScale
+                                }
+                            when {
+                                classicStyle ->
+                                    ClassicTileContent(
+                                        label = uiState.label,
+                                        iconProvider = iconProvider,
+                                        iconShapeKey = iconShapeKey,
+                                        colors = colors,
+                                        labelHide = labelHide,
+                                        tileState = uiState.visualState,
+                                        modifier = iconBounce,
+                                    )
+                                shapes ->
+                                    ShapeTileContent(
+                                        label = uiState.label,
+                                        iconProvider = iconProvider,
+                                        colors = colors,
+                                        active = active,
+                                        iconSize = CommonTileDefaults.LargeTileIconSize,
+                                        modifier = Modifier.align(Alignment.Center).fillMaxSize(),
+                                        iconModifier =
+                                            Modifier.bounceScale {
+                                                currentBounceableInfo.bounceable.iconBounceScale
+                                            },
+                                    )
+                                else ->
+                                    SmallTileContent(
+                                        iconProvider = iconProvider,
+                                        color = colors.icon,
+                                        modifier = iconBounce,
+                                    )
                             }
                         }
                     }
@@ -455,7 +531,7 @@ fun ContentScope.Tile(
                         accessibilityUiState = uiState.accessibilityUiState,
                         iconOnly = iconOnly,
                         isDualTarget = isDualTarget,
-                        modifier = contentRevealModifier,
+                        modifier = fillModifier.then(contentRevealModifier),
                     ) {
                         val iconProvider: Context.() -> Icon = { getTileIcon(icon = icon) }
                         if (iconOnly) {
@@ -464,6 +540,32 @@ fun ContentScope.Tile(
                                 color = colors.icon,
                                 modifier =
                                     Modifier.align(Alignment.Center).bounceScale {
+                                        currentBounceableInfo.bounceable.iconBounceScale
+                                    },
+                            )
+                        } else if (tileStyle == QsTileStyle.DUO) {
+                            val secondaryClick: (() -> Unit)? =
+                                {
+                                        hapticsViewModel.setTileInteractionState(
+                                            TileHapticsViewModel.TileInteractionState.CLICKED
+                                        )
+                                        tile.toggleClick()
+                                    }
+                                    .takeIf { isDualTarget }
+                            DuoTileContent(
+                                label = displayLabel,
+                                secondaryLabel = displaySecondary,
+                                iconProvider = iconProvider,
+                                colors = colors,
+                                radius = cornerRadius,
+                                accessibilityUiState = uiState.accessibilityUiState,
+                                toggleClick = secondaryClick,
+                                onLongClick = longClick,
+                                labelStyle = labelStyle,
+                                secondaryLabelStyle = secondaryLabelStyle,
+                                modifier = Modifier.fillMaxSize(),
+                                iconModifier =
+                                    Modifier.bounceScale {
                                         currentBounceableInfo.bounceable.iconBounceScale
                                     },
                             )
@@ -478,8 +580,8 @@ fun ContentScope.Tile(
                                     }
                                     .takeIf { isDualTarget }
                             LargeTileContent(
-                                label = uiState.label,
-                                secondaryLabel = uiState.secondaryLabel,
+                                label = displayLabel,
+                                secondaryLabel = displaySecondary,
                                 iconProvider = iconProvider,
                                 sideDrawable = uiState.sideDrawable,
                                 colors = colors,
@@ -490,6 +592,8 @@ fun ContentScope.Tile(
                                 squishiness = squishiness,
                                 isVisible = isVisible,
                                 textScale = { currentBounceableInfo.bounceable.textBounceScale },
+                                labelStyle = labelStyle,
+                                secondaryLabelStyle = secondaryLabelStyle,
                                 modifier =
                                     Modifier.largeTilePadding(
                                         isDualTarget = uiState.handlesSettingsClick
@@ -775,6 +879,61 @@ fun rememberQSPanelStyle(): Boolean {
 
     return classicStyleEnabled
 }
+
+/**
+ * Reads and observes [Settings.System.QS_TILE_STYLE]. Classic circular tiles ignore it.
+ * [QsTileStyle.SHAPES] uses the icon grid; the other looks paint the card tiles.
+ */
+@Composable
+fun rememberQSTileStyle(): QsTileStyle {
+    val context = LocalContext.current
+    val contentResolver = context.contentResolver
+
+    fun readTileStyle(): QsTileStyle {
+        return try {
+            QsTileStyle.of(
+                Settings.System.getIntForUser(
+                    contentResolver,
+                    Settings.System.QS_TILE_STYLE,
+                    QsTileStyle.STOCK.value,
+                    UserHandle.USER_CURRENT,
+                )
+            )
+        } catch (_: Throwable) {
+            QsTileStyle.STOCK
+        }
+    }
+
+    var tileStyle by remember { mutableStateOf(readTileStyle()) }
+
+    DisposableEffect(contentResolver) {
+        tileStyle = readTileStyle()
+        val observer =
+            object : ContentObserver(null) {
+                override fun onChange(selfChange: Boolean) {
+                    context.mainExecutor.execute { tileStyle = readTileStyle() }
+                }
+            }
+
+        contentResolver.registerContentObserver(
+            Settings.System.getUriFor(Settings.System.QS_TILE_STYLE),
+            false,
+            observer,
+            UserHandle.USER_ALL,
+        )
+
+        onDispose { contentResolver.unregisterContentObserver(observer) }
+    }
+
+    return tileStyle
+}
+
+/**
+ * True when tiles are uniform icons: the classic circular panel, or the Shapes look on card tiles.
+ */
+@Composable
+fun rememberQsIconGrid(): Boolean =
+    rememberQSPanelStyle() || rememberQSTileStyle() == QsTileStyle.SHAPES
 
 /**
  * Reads and observes [Settings.Secure] `qs_tile_label_hide`, which drops the label underneath
@@ -1091,7 +1250,8 @@ private object TileDefaults {
     }
 
     @Composable
-    fun tileRadius(uiState: TileUiState, shapeMode: Int): Dp {
+    fun tileRadius(uiState: TileUiState, shapeMode: Int, style: QsTileStyle = QsTileStyle.STOCK): Dp {
+        style.fixedCornerRadius()?.let { return it }
         return when (shapeMode) {
             1,
             3 -> InactiveTileCornerRadius // Circle-ish / circle
@@ -1114,9 +1274,13 @@ private object TileDefaults {
     }
 
     @Composable
-    fun animateTileShapeAsState(uiState: TileUiState, shapeMode: Int): State<RoundedCornerShape> {
+    fun animateTileShapeAsState(
+        uiState: TileUiState,
+        shapeMode: Int,
+        style: QsTileStyle = QsTileStyle.STOCK,
+    ): State<RoundedCornerShape> {
         return animateShapeAsState(
-            targetValue = tileRadius(uiState, shapeMode),
+            targetValue = tileRadius(uiState, shapeMode, style),
             label = "QSTileCornerRadius",
         )
     }

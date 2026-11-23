@@ -194,7 +194,10 @@ import com.android.systemui.qs.panels.ui.compose.infinitegrid.EditModeTileDefaul
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.EditModeTileDefaults.CurrentTilesGridPadding
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.EditModeTileDefaults.GridBackgroundCornerRadius
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.EditModeTileDefaults.TilePlacementSpec
+import com.android.systemui.qs.panels.shared.model.QsTileStyle
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberQSPanelStyle
+import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberQSTileStyle
+import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberQsIconGrid
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberTileShapeMode
 import com.android.systemui.qs.panels.ui.compose.selection.InteractiveTileContainer
 import com.android.systemui.qs.panels.ui.compose.selection.MutableSelectionState
@@ -977,7 +980,7 @@ fun LazyGridScope.EditTiles(
             is TileGridCell ->
                 if (listState.isMoving(cell.tile.tileSpec)) {
                     // If the tile is being moved, replace it with a visible spacer
-                    val classicStyle = rememberQSPanelStyle()
+                    val classicStyle = rememberQsIconGrid()
                     val iconShapeKey = rememberQSTileIconShapeKey()
                     val placeholderShape =
                         if (classicStyle) {
@@ -1049,7 +1052,7 @@ private fun LazyGridItemScope.TileGridCell(
     val tileState by rememberTileState(cell.tile, selectionState)
     val resizingState = rememberResizingState(cell.tile.tileSpec, cell.isIcon)
 
-    val classicStyle = rememberQSPanelStyle()
+    val classicStyle = rememberQsIconGrid()
     if (tileState == TileState.Selected && !classicStyle) {
         // If the tile is selected, listen to new target values from the draggable anchor to toggle
         // the tile's size. Classic circular tiles are always icon-sized, so resizing is a no-op.
@@ -1525,10 +1528,21 @@ private fun Modifier.tileBackground(
     color: () -> Color,
 ): Modifier {
     val panelStyle = rememberQSPanelStyle()
+    val shapes = !panelStyle && rememberQSTileStyle() == QsTileStyle.SHAPES
     val shapeMode = rememberTileShapeMode()
     val iconShapeKey = rememberQSTileIconShapeKey()
     val iconShape = remember(iconShapeKey) { QSTileIconShapes.shapeForEditMode(iconShapeKey) }
     return when {
+        shapes ->
+            drawBehind {
+                val radius = minOf(size.width, size.height) / 2f
+                drawCircle(
+                    color = color(),
+                    radius = radius,
+                    center = Offset(size.width / 2f, size.height / 2f),
+                    alpha = alpha(),
+                )
+            }
         panelStyle -> {
             // Classic tiles use the configured icon shape (cookie, squircle, …). Draw it
             // centered so non-square cells keep the correct silhouette.

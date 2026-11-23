@@ -7490,6 +7490,23 @@ public final class Settings {
         public static final String QS_TILE_SHAPE = "qs_tile_shape";
 
         /**
+         * Look of card quick settings tiles. Ignored while {@code qs_panel_style} is classic
+         * circles.
+         * <p>Value is an int:
+         * <ul>
+         *     <li>0 = stock card</li>
+         *     <li>1 = neon (accent outline and glow while on)</li>
+         *     <li>2 = bento (accent-filled rounded block)</li>
+         *     <li>3 = blueprint (hairline outline, monospace caps)</li>
+         *     <li>4 = duo (split tile, icon half lights up)</li>
+         *     <li>5 = soft (raised while off, pressed in while on)</li>
+         *     <li>6 = shapes (round badges that grow lobes while on; uses the icon grid)</li>
+         * </ul>
+         * @hide
+         */
+        public static final String QS_TILE_STYLE = "qs_tile_style";
+
+        /**
          * Customize Brightness slider shape.
          * @hide
          */

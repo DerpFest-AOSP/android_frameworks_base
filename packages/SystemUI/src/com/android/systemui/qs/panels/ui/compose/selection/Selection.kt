@@ -84,7 +84,10 @@ import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.InactiveTileCornerRadius
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.QSTileIconShapes
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.drawCenteredIconShape
+import com.android.systemui.qs.panels.shared.model.QsTileStyle
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberQSPanelStyle
+import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberQSTileStyle
+import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberQsIconGrid
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberQSTileIconShapeKey
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.rememberTileShapeMode
 import com.android.systemui.qs.panels.ui.compose.selection.SelectionDefaults.BADGE_ANGLE_RAD
@@ -129,7 +132,7 @@ fun InteractiveTileContainer(
     iconOnly: Boolean = false,
     content: @Composable BoxScope.() -> Unit = {},
 ) {
-    val classicStyle = rememberQSPanelStyle()
+    val classicStyle = rememberQsIconGrid()
     val decoration = tileState.decoration(classicStyle)
     val transition: Transition<Decoration> = updateTransition(decoration)
     val decorationColor by transition.animateColor()
@@ -238,6 +241,7 @@ private fun Modifier.selectionBorder(
             else -> InactiveTileCornerRadius
         }
     val panelStyle = rememberQSPanelStyle()
+    val shapes = !panelStyle && rememberQSTileStyle() == QsTileStyle.SHAPES
     val wantCircle = shapeMode == 3 && iconOnly
     val iconShapeKey = rememberQSTileIconShapeKey()
     val iconShape = remember(iconShapeKey) { QSTileIconShapes.shapeForEditMode(iconShapeKey) }
@@ -250,6 +254,16 @@ private fun Modifier.selectionBorder(
         val alpha = selectionAlpha()
 
         when {
+            shapes -> {
+                val radius = (min(size.width, size.height) - borderWidth) / 2f
+                drawCircle(
+                    brush = SolidColor(selectionColor),
+                    radius = radius,
+                    center = Offset(size.width / 2f, size.height / 2f),
+                    style = Stroke(borderWidth),
+                    alpha = alpha,
+                )
+            }
             panelStyle -> {
                 drawCenteredIconShape(
                     iconShape,

@@ -58,6 +58,7 @@ import com.android.systemui.qs.panels.domain.interactor.QsBrightnessSliderVisibi
 import com.android.systemui.qs.panels.domain.interactor.QsVolumeSliderVisibilityInteractor
 import com.android.systemui.shade.domain.interactor.ShadeModeInteractor
 import com.android.systemui.shade.shared.model.ShadeMode
+import com.android.systemui.qs.panels.shared.model.QsTileStyle
 import com.android.systemui.qs.panels.shared.model.SizedTileImpl
 import com.android.systemui.qs.panels.ui.compose.EditTileListState
 import com.android.systemui.qs.panels.ui.compose.LocalDeferQsTileContent
@@ -125,7 +126,9 @@ constructor(
                 textFeedbackContentViewModelFactory.create(context)
             }
 
-        val classicStyle = rememberQSPanelStyle()
+        val panelClassic = rememberQSPanelStyle()
+        val tileStyle = rememberQSTileStyle()
+        val classicStyle = panelClassic || tileStyle == QsTileStyle.SHAPES
         val classicColumns by
             qsColumnsRepository.classicColumns.collectAsStateWithLifecycle(
                 initialValue = integerResource(R.integer.quick_settings_num_columns_classic)
@@ -168,7 +171,10 @@ constructor(
         val placeholderHeight =
             if (!deferTileContent) {
                 0.dp
-            } else if (classicStyle && !rememberQSTileLabelHide()) {
+            } else if (
+                (panelClassic && !rememberQSTileLabelHide()) ||
+                    (!panelClassic && tileStyle == QsTileStyle.SHAPES)
+            ) {
                 CommonTileDefaults.TileHeight + 8.dp
             } else {
                 CommonTileDefaults.TileHeight
@@ -289,7 +295,7 @@ constructor(
             remember(topBarActionsViewModel, showDualShadeSetting) {
                 topBarActionsViewModel.actions(showDualShadeSetting).toMutableStateList()
             }
-        val classicStyle = rememberQSPanelStyle()
+        val classicStyle = rememberQsIconGrid()
         val classicEditColumns by
             qsColumnsRepository.classicColumns.collectAsStateWithLifecycle(
                 initialValue = integerResource(R.integer.quick_settings_num_columns_classic)

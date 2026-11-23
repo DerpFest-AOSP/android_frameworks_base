@@ -23,6 +23,7 @@ import android.net.Uri
 import android.os.UserHandle
 import android.provider.Settings
 import com.android.systemui.common.ui.data.repository.ConfigurationRepository
+import com.android.systemui.qs.panels.shared.model.QsTileStyle
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.res.R
@@ -79,6 +80,12 @@ constructor(
             observer,
             UserHandle.USER_ALL,
         )
+        cr.registerContentObserver(
+            Settings.System.getUriFor(Settings.System.QS_TILE_STYLE),
+            /* notifyForDescendants */ false,
+            observer,
+            UserHandle.USER_ALL,
+        )
         awaitClose { cr.unregisterContentObserver(observer) }
     }
 
@@ -95,11 +102,26 @@ constructor(
         }
     }
 
-    /** Whether classic circular tiles are selected instead of the default card tiles. */
+    /** Classic circles, or the Shapes look, both of which force every tile to one column. */
+    private fun readIconGrid(): Boolean {
+        if (readQSPanelStyleEnabled()) return true
+        return try {
+            Settings.System.getIntForUser(
+                context.contentResolver,
+                Settings.System.QS_TILE_STYLE,
+                QsTileStyle.STOCK.value,
+                UserHandle.USER_CURRENT,
+            ) == QsTileStyle.SHAPES.value
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /** Whether tiles are forced to a single column (classic circles or Shapes). */
     val classicStyle: Flow<Boolean> =
         settingsChanges()
             .emitOnStart()
-            .mapDirect { readQSPanelStyleEnabled() }
+            .mapDirect { readIconGrid() }
             .distinctUntilChanged()
 
     private companion object {
