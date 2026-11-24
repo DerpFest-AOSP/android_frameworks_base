@@ -476,20 +476,20 @@ constructor(
 
                 launch {
                     combine(
-                            viewModel.isNotificationIconContainerVisible,
+                            viewModel.isStatusBarLogoVisible,
                             viewModel.hideStartSideContentForHeadsUp,
                         ) { visibilityModel, hideForHun ->
                             visibilityModel to hideForHun
                         }
                         .collect { (visibilityModel, hideForHun) ->
+                            val allowed = visibilityModel.visibility == View.VISIBLE
+                            leftLogo.setAllowedBySystem(allowed)
                             leftLogo.setHiddenForHeadsUp(hideForHun)
-                            val logoVisibility =
-                                if (leftLogo.shouldShowLogo()) {
-                                    visibilityModel
-                                } else {
-                                    visibilityModel.copy(visibility = View.GONE)
-                                }
-                            leftLogo.adjustVisibility(logoVisibility)
+                            if (leftLogo.isLogoEnabled() && !hideForHun) {
+                                leftLogo.adjustVisibility(visibilityModel)
+                            } else {
+                                leftLogo.hide(View.GONE, shouldAnimateChange = false)
+                            }
                         }
                 }
 

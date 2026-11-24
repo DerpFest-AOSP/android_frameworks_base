@@ -49,6 +49,7 @@ public abstract class LogoImage extends ImageView implements DarkReceiver {
     private int mLogoStyle;
     private int mTintColor = Color.WHITE;
     private boolean mHiddenForHeadsUp;
+    private boolean mAllowedBySystem = true;
 
     private ContentObserver mSettingsObserver;
 
@@ -67,6 +68,10 @@ public abstract class LogoImage extends ImageView implements DarkReceiver {
 
     protected abstract boolean isLogoVisible();
 
+    public boolean isLogoEnabled() {
+        return mShowLogo && isLogoVisible();
+    }
+
     /** Hide the logo while a heads-up notification is pinned, matching the left clock. */
     public void setHiddenForHeadsUp(boolean hidden) {
         if (mHiddenForHeadsUp == hidden) {
@@ -76,9 +81,13 @@ public abstract class LogoImage extends ImageView implements DarkReceiver {
         updateSettings();
     }
 
+    public void setAllowedBySystem(boolean allowed) {
+        mAllowedBySystem = allowed;
+    }
+
     /** True when settings want this side's logo shown and a heads-up is not pinning it away. */
     public boolean shouldShowLogo() {
-        return mShowLogo && isLogoVisible() && !mHiddenForHeadsUp;
+        return isLogoEnabled() && !mHiddenForHeadsUp;
     }
 
     @Override
@@ -131,7 +140,7 @@ public abstract class LogoImage extends ImageView implements DarkReceiver {
     @Override
     public void onDarkChanged(ArrayList<Rect> areas, float darkIntensity, int tint) {
         mTintColor = DarkIconDispatcher.getTint(areas, this, tint);
-        if (mShowLogo && isLogoVisible()) {
+        if (isLogoEnabled()) {
             updateLogo();
         }
     }
@@ -279,12 +288,17 @@ public abstract class LogoImage extends ImageView implements DarkReceiver {
                 Settings.System.STATUS_BAR_LOGO_STYLE, 0, UserHandle.USER_CURRENT);
         updateLogoSpacing();
         if (!shouldShowLogo()) {
+            animate().cancel();
             setImageDrawable(null);
             setVisibility(View.GONE);
             return;
         }
         updateLogo();
-        setVisibility(View.VISIBLE);
+        if (mAllowedBySystem) {
+            animate().cancel();
+            setAlpha(1f);
+            setVisibility(View.VISIBLE);
+        }
     }
 
     /**
