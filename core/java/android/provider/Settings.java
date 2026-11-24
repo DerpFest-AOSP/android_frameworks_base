@@ -7507,6 +7507,14 @@ public final class Settings {
         public static final String QS_TILE_STYLE = "qs_tile_style";
 
         /**
+         * Look of the brightness slider, the Quick Settings volume slider, and the volume
+         * dialog tracks. Values match {@link #QS_TILE_STYLE}. The brightness slider shape
+         * applies only while this is stock (0).
+         * @hide
+         */
+        public static final String QS_SLIDER_STYLE = "qs_slider_style";
+
+        /**
          * Customize Brightness slider shape.
          * @hide
          */

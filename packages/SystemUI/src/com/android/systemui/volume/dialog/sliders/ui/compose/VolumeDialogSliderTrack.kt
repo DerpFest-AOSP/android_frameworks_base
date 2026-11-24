@@ -78,13 +78,14 @@ fun SliderTrack(
     trackInsideCornerSize: Dp = 2.dp,
     trackSize: Dp = 40.dp,
     isVertical: Boolean = false,
+    allowGradient: Boolean = true,
     activeTrackStartIcon: (@Composable BoxScope.(iconsState: SliderIconsState) -> Unit)? = null,
     activeTrackEndIcon: (@Composable BoxScope.(iconsState: SliderIconsState) -> Unit)? = null,
     inactiveTrackStartIcon: (@Composable BoxScope.(iconsState: SliderIconsState) -> Unit)? = null,
     inactiveTrackEndIcon: (@Composable BoxScope.(iconsState: SliderIconsState) -> Unit)? = null,
 ) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val gradient = rememberVolumeSliderGradient(isVertical)
+    val gradient = rememberVolumeSliderGradient(isVertical)?.takeIf { allowGradient }
     val gradientBrush = gradient?.brush
     // Vertical fill grows from the bottom (end stop); horizontal fill is on the start side.
     val activeGradientColor = if (isVertical) gradient?.endColor else gradient?.startColor

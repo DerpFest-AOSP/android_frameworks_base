@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -29,7 +30,9 @@ import com.android.compose.PlatformSliderDefaults
 import com.android.compose.modifiers.thenIf
 import com.android.systemui.brightness.ui.compose.qsSliderButtonShape
 import com.android.systemui.brightness.ui.compose.qsSliderTrackCornerSize
+import com.android.systemui.brightness.ui.compose.rememberQsSliderStyle
 import com.android.systemui.brightness.ui.compose.rememberSliderShapeMode
+import com.android.systemui.brightness.ui.compose.sliderMetrics
 import com.android.systemui.qs.ui.compose.rememberContrastColorOn
 import com.android.systemui.qs.ui.viewmodel.QuickSettingsContainerViewModel
 import com.android.systemui.res.R
@@ -57,10 +60,12 @@ fun QsVolumeSliderRow(
     dimensions: VolumeSliderDimensions = VolumeSliderDimensions.Defaults,
 ) {
     val volumeSliderState by viewModel.slider.collectAsStateWithLifecycle()
+    val sliderMetrics = rememberQsSliderStyle().sliderMetrics()
     val shapeMode = rememberSliderShapeMode()
     val trackCornerSize = qsSliderTrackCornerSize(shapeMode)
-    val buttonShape = qsSliderButtonShape(shapeMode)
-    val gradient = rememberVolumeSliderGradient(isVertical = false)
+    val buttonShape = if (sliderMetrics == null) qsSliderButtonShape(shapeMode) else CircleShape
+    val buttonSize = (sliderMetrics?.trackHeight ?: dimensions.trackHeight).coerceAtLeast(40.dp)
+    val gradient = rememberVolumeSliderGradient(isVertical = false)?.takeIf { sliderMetrics == null }
     val overflowContrastSample = gradient?.mid ?: Color.Transparent
     val overflowContrast = rememberContrastColorOn(overflowContrastSample)
     val overflowIconColor =
@@ -90,7 +95,7 @@ fun QsVolumeSliderRow(
         Spacer(Modifier.width(8.dp))
         IconButton(
             modifier =
-                Modifier.size(dimensions.trackHeight)
+                Modifier.size(buttonSize)
                     .thenIf(gradient != null) {
                         Modifier.background(requireNotNull(gradient).brush, buttonShape)
                     },

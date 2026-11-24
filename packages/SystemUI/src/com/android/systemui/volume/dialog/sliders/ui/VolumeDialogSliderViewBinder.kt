@@ -22,6 +22,7 @@ import android.view.View
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -40,6 +41,9 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.theme.PlatformTheme
+import com.android.systemui.brightness.ui.compose.qsSliderColors
+import com.android.systemui.brightness.ui.compose.qsSliderTrackDecoration
+import com.android.systemui.brightness.ui.compose.rememberQsSliderStyle
 import com.android.systemui.common.ui.compose.Icon
 import com.android.systemui.haptics.slider.SliderHapticFeedbackFilter
 import com.android.systemui.haptics.slider.compose.ui.SliderHapticsViewModel
@@ -119,8 +123,11 @@ private fun VolumeDialogSlider(
             VolumeSliderDimensions.Horizontal
         },
 ) {
+    val sliderStyle = rememberQsSliderStyle()
+    val styledColors = qsSliderColors(sliderStyle)
     val colors =
-        if (isVolumeDialogVertical) {
+        styledColors
+            ?: if (isVolumeDialogVertical) {
             SliderDefaults.colors(
                 activeTickColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -185,11 +192,13 @@ private fun VolumeDialogSlider(
         },
         stepDistance = 1f,
         track = { sliderState ->
+            Box(Modifier.qsSliderTrackDecoration(sliderStyle)) {
             SliderTrack(
                 sliderState,
                 colors = colors,
                 isEnabled = !sliderStateModel.isDisabled,
                 isVertical = isVolumeDialogVertical,
+                allowGradient = styledColors == null,
                 activeTrackEndIcon = { iconsState ->
                     SliderIcon(
                         icon = {
@@ -216,6 +225,7 @@ private fun VolumeDialogSlider(
                 },
                 trackSize = dimensions.trackSize,
             )
+            }
         },
         thumb = { sliderState, interactions ->
             SliderDefaults.Thumb(

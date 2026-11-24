@@ -159,8 +159,10 @@ fun BrightnessSlider(
 
     var hapticsEnabled by remember { mutableStateOf(readEnableHaptics(cr)) }
 
+    val sliderStyle = rememberQsSliderStyle()
+    val dimensions = qsBrightnessDimensions(sliderStyle, dimensions)
     val shapeMode = rememberSliderShapeMode()
-    val trackCornerDp: Dp = qsSliderTrackCornerSize(shapeMode)
+    val trackCornerDp: Dp = qsSliderTrackCorner(sliderStyle, shapeMode, dimensions.trackHeight)
 
     var value by remember(gammaValue) { mutableIntStateOf(gammaValue) }
     val animatedValue by
@@ -185,22 +187,24 @@ fun BrightnessSlider(
         } else {
             null
         }
-    val gradient = brightnessGradient()
+    val styledColors = qsSliderColors(sliderStyle)
+    val gradient = brightnessGradient()?.takeIf { styledColors == null }
     val gradientBrush = gradient?.brush
     val gradientTickSample = gradient?.mid ?: Color.Transparent
     val gradientTickColor = rememberContrastColorOn(gradientTickSample)
     val colors =
-        if (gradientBrush != null) {
-            SystemUISliderColors.Defaults.copy(
-                activeTrackColor = Color.Transparent,
-                inactiveTrackColor = Color.Transparent,
-                thumbColor = gradient.endColor,
-                disabledThumbColor = gradient.endColor.copy(alpha = 0.38f),
-                activeTickColor = gradientTickColor,
-            )
-        } else {
-            SystemUISliderColors.Defaults
-        }
+        styledColors
+            ?: if (gradientBrush != null) {
+                SystemUISliderColors.Defaults.copy(
+                    activeTrackColor = Color.Transparent,
+                    inactiveTrackColor = Color.Transparent,
+                    thumbColor = gradient.endColor,
+                    disabledThumbColor = gradient.endColor.copy(alpha = 0.38f),
+                    activeTickColor = gradientTickColor,
+                )
+            } else {
+                SystemUISliderColors.Defaults
+            }
 
     // The value state is recreated every time gammaValue changes, so we recreate this derivedState
     // We have to use value as that's the value that changes when the user is dragging (gammaValue
@@ -395,6 +399,13 @@ fun BrightnessSlider(
                                 BrightnessSliderMotionTestKeys.InactiveIconAlpha
                         }
                         .height(dimensions.trackHeight)
+                        .then(
+                            if (sliderStyle.neonTrack()) {
+                                Modifier.sliderNeonGlow(MaterialTheme.colorScheme.primary)
+                            } else {
+                                Modifier
+                            }
+                        )
                         .drawWithContent {
                             val yOffset = size.height / 2 - iconSize.toSize().height / 2
                             val trackCornerPx = trackCornerDp.toPx()
@@ -479,10 +490,11 @@ fun BrightnessSlider(
                 autoMode = autoMode,
                 hapticsEnabled = hapticsEnabled,
                 onIconClick = onIconClick,
-                size = dimensions.trackHeight,
+                size = dimensions.trackHeight.coerceAtLeast(40.dp),
                 gradientBrush = gradientBrush,
                 gradientStartColor = gradient?.startColor,
                 gradientEndColor = gradient?.endColor,
+                buttonShape = if (sliderStyle.sliderMetrics() == null) null else CircleShape,
             )
         }
     }
@@ -608,11 +620,12 @@ private fun drawAutoBrightnessButton(
     gradientBrush: Brush? = null,
     gradientStartColor: Color? = null,
     gradientEndColor: Color? = null,
+    buttonShape: Shape? = null,
 ) {
     val view = LocalView.current
     val coroutineScope = rememberCoroutineScope()
     val shapeMode = rememberSliderShapeMode()
-    val autoIconShape = qsSliderButtonShape(shapeMode)
+    val autoIconShape = buttonShape ?: qsSliderButtonShape(shapeMode)
     val backgroundColor = MaterialTheme.colorScheme.primary
     val defaultIconTint = MaterialTheme.colorScheme.onPrimary
     val contrastSample =
@@ -683,8 +696,10 @@ fun BrightnessSliderContainer(
     var dragging by remember { mutableStateOf(false) }
     var enabled by remember { mutableStateOf(false) }
 
+    val sliderStyle = rememberQsSliderStyle()
+    val dimensions = qsBrightnessDimensions(sliderStyle, dimensions)
     val shapeMode = rememberSliderShapeMode()
-    val trackCornerDp: Dp = qsSliderTrackCornerSize(shapeMode)
+    val trackCornerDp: Dp = qsSliderTrackCorner(sliderStyle, shapeMode, dimensions.trackHeight)
     val bgCornerDp: Dp =
         when (shapeMode) {
             1 -> 50.dp /* Circle */
@@ -722,6 +737,7 @@ fun BrightnessSliderContainer(
                 .fillMaxWidth()
                 .sysuiResTag("brightness_slider")
     ) {
+        QsBrightnessSliderFrame(sliderStyle) {
         BrightnessSlider(
             enabled = enabled && !isRestricted,
             gammaValue = gamma,
@@ -773,6 +789,7 @@ fun BrightnessSliderContainer(
             },
             dimensions = dimensions,
         )
+        }
     }
 }
 
