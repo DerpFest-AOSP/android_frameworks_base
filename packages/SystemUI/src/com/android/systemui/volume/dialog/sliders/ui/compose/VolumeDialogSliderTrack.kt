@@ -79,6 +79,7 @@ fun SliderTrack(
     trackSize: Dp = 40.dp,
     isVertical: Boolean = false,
     allowGradient: Boolean = true,
+    scrimInactive: Boolean = true,
     activeTrackStartIcon: (@Composable BoxScope.(iconsState: SliderIconsState) -> Unit)? = null,
     activeTrackEndIcon: (@Composable BoxScope.(iconsState: SliderIconsState) -> Unit)? = null,
     inactiveTrackStartIcon: (@Composable BoxScope.(iconsState: SliderIconsState) -> Unit)? = null,
@@ -94,7 +95,8 @@ fun SliderTrack(
             val thumbColor = gradient.endColor
             colors.copy(
                 activeTrackColor = Color.Transparent,
-                inactiveTrackColor = Color.Transparent,
+                inactiveTrackColor =
+                    if (scrimInactive) Color.Transparent else colors.inactiveTrackColor,
                 thumbColor = thumbColor,
                 disabledThumbColor = thumbColor.copy(alpha = 0.38f),
             )
@@ -159,7 +161,7 @@ fun SliderTrack(
                                     }
                                     val inactiveBottom =
                                         (activeTrackStart - gapPx * 2).coerceAtLeast(0f)
-                                    if (inactiveBottom > 0f) {
+                                    if (scrimInactive && inactiveBottom > 0f) {
                                         clipRect(
                                             left = 0f,
                                             top = 0f,
@@ -209,7 +211,7 @@ fun SliderTrack(
                                             )
                                         }
                                     }
-                                    if (inactiveTrackStart < inactiveTrackEnd) {
+                                    if (scrimInactive && inactiveTrackStart < inactiveTrackEnd) {
                                         clipRect(
                                             left = inactiveTrackStart,
                                             top = 0f,

@@ -219,8 +219,20 @@ fun ContentScope.Tile(
         val shapes = tileStyle == QsTileStyle.SHAPES
         val iconGrid = classicStyle || shapes
         val stockColors = TileDefaults.getColorForState(uiState, iconOnly)
+        val gradientEnabled = rememberQsGradientEnabled()
+        val gradientColors = rememberQsGradientColors()
+        val onGradient = rememberContrastColorOn(gradientColors.mid)
+        val styledColors = styledTileColors(tileStyle, uiState.visualState, iconOnly)
         val colors =
-            styledTileColors(tileStyle, uiState.visualState, iconOnly) ?: stockColors
+            if (
+                styledColors != null &&
+                    gradientEnabled &&
+                    uiState.visualState == STATE_ACTIVE
+            ) {
+                styledColors.withActiveGradient(tileStyle, gradientColors, onGradient, iconOnly)
+            } else {
+                styledColors ?: stockColors
+            }
 
         if (tile.spec.spec == "sound" && !iconOnly && !classicStyle && !shapes) {
             QSTileRingerSlider()
@@ -234,7 +246,17 @@ fun ContentScope.Tile(
         val shapeMode = rememberTileShapeMode()
         val wantCircle = shapeMode == 3 && iconOnly && tileStyle == QsTileStyle.STOCK
         val active = uiState.visualState == STATE_ACTIVE
-        val accent = MaterialTheme.colorScheme.primary
+        val accent =
+            if (gradientEnabled && active && tileStyle != QsTileStyle.STOCK) gradientColors.end
+            else MaterialTheme.colorScheme.primary
+        val accentBrush =
+            if (gradientEnabled && active &&
+                (tileStyle == QsTileStyle.NEON || tileStyle == QsTileStyle.BLUEPRINT)
+            ) {
+                qsGradientBrush(gradientColors.start, gradientColors.end)
+            } else {
+                null
+            }
         val cornerRadius = TileDefaults.tileRadius(uiState, shapeMode, tileStyle)
         val blueprintLabel = blueprintLabelStyle()
         val blueprintSecondary = blueprintSecondaryStyle()
@@ -253,6 +275,7 @@ fun ContentScope.Tile(
                             MaterialTheme.colorScheme.onSurface.copy(alpha = .12f),
                             if (active) 1.5.dp else 1.dp,
                             accent,
+                            accentBrush,
                         )
                 QsTileStyle.BLUEPRINT ->
                     Modifier.styleOutline(
@@ -261,6 +284,7 @@ fun ContentScope.Tile(
                         MaterialTheme.colorScheme.onSurface.copy(alpha = .18f),
                         1.dp,
                         accent,
+                        accentBrush,
                     )
                 QsTileStyle.SOFT -> Modifier.softRaise(active, tileShape)
                 else -> Modifier

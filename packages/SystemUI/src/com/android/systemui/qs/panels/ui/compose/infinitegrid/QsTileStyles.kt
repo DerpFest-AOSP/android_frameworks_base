@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: The Resurrected Remix Project
+ * SPDX-FileCopyrightText: DerpFest AOSP
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -39,9 +40,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -64,6 +67,8 @@ import androidx.compose.ui.unit.sp
 import com.android.compose.theme.LocalAndroidColorScheme
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.qs.panels.shared.model.QsTileStyle
+import com.android.systemui.qs.ui.compose.QsGradientColors
+import com.android.systemui.qs.ui.compose.qsGradientBrush
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.longPressLabelSettings
 import com.android.systemui.qs.panels.ui.viewmodel.AccessibilityUiState
 import kotlin.math.PI
@@ -258,10 +263,70 @@ internal fun Modifier.styleOutline(
     off: Color,
     width: Dp,
     accent: Color,
+    accentBrush: Brush? = null,
 ): Modifier {
     val color by animateColorAsState(if (active) accent else off, label = "QSTileStyleOutline")
-    return border(width, color, shape)
+    return if (active && accentBrush != null) border(width, accentBrush, shape)
+    else border(width, color, shape)
 }
+
+/**
+ * Lets an active styled tile pick up [gradient] without giving up its own look.
+ * Filled accents (Bento, the Shapes blob, the Duo segment) take the brush. Neon and Blueprint
+ * keep a translucent wash and a gradient hairline. Soft keeps its surface and only tints it.
+ */
+internal fun TileColors.withActiveGradient(
+    style: QsTileStyle,
+    gradient: QsGradientColors,
+    onGradient: Color,
+    iconOnly: Boolean,
+): TileColors {
+    val solid = qsGradientBrush(gradient.start, gradient.end)
+    return when (style) {
+        QsTileStyle.BENTO ->
+            copy(
+                backgroundBrush = solid,
+                label = onGradient,
+                secondaryLabel = onGradient.copy(alpha = .8f),
+                icon = onGradient,
+            )
+        QsTileStyle.SHAPES -> copy(iconBackgroundBrush = solid, icon = onGradient)
+        QsTileStyle.DUO ->
+            if (iconOnly) {
+                copy(backgroundBrush = solid, icon = onGradient)
+            } else {
+                copy(
+                    iconBackgroundBrush = solid,
+                    icon = onGradient,
+                    secondaryLabel = gradient.end,
+                )
+            }
+        QsTileStyle.NEON ->
+            copy(
+                backgroundBrush = gradient.wash(.14f),
+                icon = gradient.end,
+                secondaryLabel = gradient.start,
+                outline = gradient.end,
+            )
+        QsTileStyle.BLUEPRINT ->
+            copy(
+                backgroundBrush = gradient.wash(.1f),
+                icon = gradient.end,
+                secondaryLabel = gradient.start,
+                outline = gradient.end,
+            )
+        QsTileStyle.SOFT ->
+            copy(
+                background = lerp(background, gradient.mid, .45f),
+                icon = gradient.end,
+                secondaryLabel = gradient.end,
+            )
+        QsTileStyle.STOCK -> this
+    }
+}
+
+private fun QsGradientColors.wash(alpha: Float): Brush =
+    Brush.horizontalGradient(listOf(start.copy(alpha = alpha), end.copy(alpha = alpha)))
 
 /**
  * Soft, off: a dark shadow down-right and a light one up-left. Drawn outside the tile clip, and
@@ -403,7 +468,8 @@ internal fun ShapeTileContent(
             modifier =
                 iconModifier.size(52.dp).drawBehind {
                     blobPath(size.width, size.height, lobes, depth * morph, path)
-                    drawPath(path, fill)
+                    val brush = colors.iconBackgroundBrush
+                    if (brush != null) drawPath(path, brush) else drawPath(path, fill)
                 },
         ) {
             SmallTileContent(iconProvider = iconProvider, color = colors.icon, size = { iconSize })
@@ -453,7 +519,10 @@ internal fun DuoTileContent(
                 Modifier.fillMaxHeight()
                     .width(CommonTileDefaults.ToggleTargetSize)
                     .clip(RoundedCornerShape(radius, 6.dp, 6.dp, radius))
-                    .drawBehind { drawRect(segment) }
+                    .drawBehind {
+                        val brush = colors.iconBackgroundBrush
+                        if (brush != null) drawRect(brush) else drawRect(segment)
+                    }
                     .then(
                         if (toggleClick == null) {
                             Modifier

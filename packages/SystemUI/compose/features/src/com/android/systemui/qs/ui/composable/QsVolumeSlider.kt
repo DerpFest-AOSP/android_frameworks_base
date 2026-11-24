@@ -65,7 +65,7 @@ fun QsVolumeSliderRow(
     val trackCornerSize = qsSliderTrackCornerSize(shapeMode)
     val buttonShape = if (sliderMetrics == null) qsSliderButtonShape(shapeMode) else CircleShape
     val buttonSize = (sliderMetrics?.trackHeight ?: dimensions.trackHeight).coerceAtLeast(40.dp)
-    val gradient = rememberVolumeSliderGradient(isVertical = false)?.takeIf { sliderMetrics == null }
+    val gradient = rememberVolumeSliderGradient(isVertical = false)
     val overflowContrastSample = gradient?.mid ?: Color.Transparent
     val overflowContrast = rememberContrastColorOn(overflowContrastSample)
     val overflowIconColor =

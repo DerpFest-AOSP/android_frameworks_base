@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.android.compose.PlatformSliderColors
+import com.android.systemui.brightness.ui.compose.gradientActiveTrack
 import com.android.systemui.brightness.ui.compose.neonTrack
 import com.android.systemui.brightness.ui.compose.qsSliderColors
 import com.android.systemui.brightness.ui.compose.rememberQsSliderStyle
@@ -102,17 +103,19 @@ fun VolumeSlider(
         }
     val trackCornerSize = if (metrics == null) trackCornerSize else metrics.trackHeight / 2
     val materialSliderColors = qsSliderColors(sliderStyle) ?: materialSliderColors
-    val gradient = rememberVolumeSliderGradient(isVertical = false)?.takeIf { metrics == null }
+    val gradient = rememberVolumeSliderGradient(isVertical = false)
     val trackAndThumbColors =
-        if (gradient != null) {
-            materialSliderColors.copy(
-                activeTrackColor = Color.Transparent,
-                inactiveTrackColor = Color.Transparent,
-                thumbColor = gradient.endColor,
-                disabledThumbColor = gradient.endColor.copy(alpha = 0.38f),
-            )
-        } else {
-            materialSliderColors
+        when {
+            gradient != null && metrics != null ->
+                materialSliderColors.gradientActiveTrack(gradient.endColor)
+            gradient != null ->
+                materialSliderColors.copy(
+                    activeTrackColor = Color.Transparent,
+                    inactiveTrackColor = Color.Transparent,
+                    thumbColor = gradient.endColor,
+                    disabledThumbColor = gradient.endColor.copy(alpha = 0.38f),
+                )
+            else -> materialSliderColors
         }
     Column(
         modifier =
@@ -158,14 +161,17 @@ fun VolumeSlider(
                             sliderState = sliderState,
                             modifier =
                                 if (sliderStyle.neonTrack()) {
-                                    Modifier.sliderNeonGlow(MaterialTheme.colorScheme.primary)
+                                    Modifier.sliderNeonGlow(
+                                        gradient?.endColor ?: MaterialTheme.colorScheme.primary
+                                    )
                                 } else {
                                     Modifier
                                 },
                             colors = trackAndThumbColors,
                             isEnabled = state.isEnabled,
                             trackSize = dimensions.trackHeight,
-                            allowGradient = metrics == null,
+                            allowGradient = true,
+                            scrimInactive = metrics == null,
                             activeTrackEndIcon =
                                 state.icon?.let { icon ->
                                     { iconsState ->

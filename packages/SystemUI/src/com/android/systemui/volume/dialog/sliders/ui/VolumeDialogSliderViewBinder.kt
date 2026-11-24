@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.theme.PlatformTheme
+import com.android.systemui.brightness.ui.compose.gradientActiveTrack
 import com.android.systemui.brightness.ui.compose.qsSliderColors
 import com.android.systemui.brightness.ui.compose.qsSliderTrackDecoration
 import com.android.systemui.brightness.ui.compose.rememberQsSliderStyle
@@ -51,6 +52,7 @@ import com.android.systemui.res.R
 import com.android.systemui.volume.dialog.domain.interactor.ExpandedAudioTileDetailsFeatureInteractor
 import com.android.systemui.volume.dialog.sliders.dagger.VolumeDialogSliderScope
 import com.android.systemui.volume.dialog.sliders.ui.compose.SliderTrack
+import com.android.systemui.volume.dialog.sliders.ui.compose.rememberVolumeSliderGradient
 import com.android.systemui.volume.dialog.sliders.ui.viewmodel.VolumeDialogOverscrollViewModel
 import com.android.systemui.volume.dialog.sliders.ui.viewmodel.VolumeDialogSliderViewModel
 import com.android.systemui.volume.haptics.ui.VolumeHapticsConfigsProvider
@@ -125,8 +127,11 @@ private fun VolumeDialogSlider(
 ) {
     val sliderStyle = rememberQsSliderStyle()
     val styledColors = qsSliderColors(sliderStyle)
+    val volumeGradient = rememberVolumeSliderGradient(isVolumeDialogVertical)
     val colors =
-        styledColors
+        if (styledColors != null && volumeGradient != null) {
+            styledColors.gradientActiveTrack(volumeGradient.endColor)
+        } else styledColors
             ?: if (isVolumeDialogVertical) {
             SliderDefaults.colors(
                 activeTickColor = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -192,13 +197,19 @@ private fun VolumeDialogSlider(
         },
         stepDistance = 1f,
         track = { sliderState ->
-            Box(Modifier.qsSliderTrackDecoration(sliderStyle)) {
+            Box(
+                Modifier.qsSliderTrackDecoration(
+                    sliderStyle,
+                    accent = if (volumeGradient != null) volumeGradient.endColor else null,
+                )
+            ) {
             SliderTrack(
                 sliderState,
                 colors = colors,
                 isEnabled = !sliderStateModel.isDisabled,
                 isVertical = isVolumeDialogVertical,
-                allowGradient = styledColors == null,
+                allowGradient = true,
+                scrimInactive = styledColors == null,
                 activeTrackEndIcon = { iconsState ->
                     SliderIcon(
                         icon = {

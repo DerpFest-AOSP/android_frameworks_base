@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: The Resurrected Remix Project
+ * SPDX-FileCopyrightText: DerpFest AOSP
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -31,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -42,6 +44,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.android.compose.theme.LocalAndroidColorScheme
 import com.android.systemui.qs.panels.shared.model.QsTileStyle
+import com.android.systemui.qs.ui.compose.rememberContrastColorOn
 import com.android.systemui.res.R
 
 /**
@@ -112,6 +115,17 @@ fun rememberQsSliderStyle(): QsTileStyle {
     }
     return style
 }
+
+/**
+ * Keeps a look's inactive track and lets the active part show a gradient drawn underneath.
+ * The thumb takes the gradient's end color.
+ */
+fun SliderColors.gradientActiveTrack(end: Color): SliderColors =
+    copy(
+        activeTrackColor = Color.Transparent,
+        thumbColor = end,
+        disabledThumbColor = end.copy(alpha = .38f),
+    )
 
 /** Slider colors for [style], or null to keep the stock slider colors. */
 @Composable
@@ -197,14 +211,18 @@ fun Modifier.sliderNeonGlow(color: Color): Modifier =
  * resized, so it only needs the neon glow.
  */
 @Composable
-fun Modifier.qsSliderTrackDecoration(style: QsTileStyle): Modifier {
+fun Modifier.qsSliderTrackDecoration(style: QsTileStyle, accent: Color? = null): Modifier {
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(12.dp)
+    val ink = accent ?: scheme.primary
     return when (style) {
-        QsTileStyle.NEON ->
-            this.sliderNeonGlow(scheme.primary).border(1.5.dp, scheme.primary, shape)
+        QsTileStyle.NEON -> this.sliderNeonGlow(ink).border(1.5.dp, ink, shape)
         QsTileStyle.BLUEPRINT ->
-            this.border(1.dp, scheme.onSurface.copy(alpha = .28f), shape)
+            this.border(
+                1.dp,
+                if (accent != null) accent.copy(alpha = .7f) else scheme.onSurface.copy(alpha = .28f),
+                shape,
+            )
         QsTileStyle.SOFT -> this.border(1.dp, scheme.onSurface.copy(alpha = .08f), shape)
         else -> this
     }
@@ -212,15 +230,22 @@ fun Modifier.qsSliderTrackDecoration(style: QsTileStyle): Modifier {
 
 /** Sun beside the brightness slider, or in its own accent segment for Duo. */
 @Composable
-fun QsBrightnessSliderFrame(style: QsTileStyle, content: @Composable () -> Unit) {
+fun QsBrightnessSliderFrame(
+    style: QsTileStyle,
+    accent: Color? = null,
+    accentBrush: Brush? = null,
+    content: @Composable () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
+    val ink = rememberContrastColorOn(accent ?: scheme.primary)
     when (style) {
         QsTileStyle.NEON,
         QsTileStyle.BLUEPRINT,
         QsTileStyle.SOFT -> {
             val sun =
-                if (style == QsTileStyle.NEON) scheme.primary
-                else scheme.onSurface.copy(alpha = .7f)
+                accent
+                    ?: if (style == QsTileStyle.NEON) scheme.primary
+                    else scheme.onSurface.copy(alpha = .7f)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -241,16 +266,20 @@ fun QsBrightnessSliderFrame(style: QsTileStyle, content: @Composable () -> Unit)
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
+                val segment = RoundedCornerShape(18.dp, 6.dp, 6.dp, 18.dp)
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier =
                         Modifier.size(52.dp)
-                            .background(scheme.primary, RoundedCornerShape(18.dp, 6.dp, 6.dp, 18.dp)),
+                            .then(
+                                if (accentBrush != null) Modifier.background(accentBrush, segment)
+                                else Modifier.background(accent ?: scheme.primary, segment)
+                            ),
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_brightness_full),
                         contentDescription = null,
-                        tint = scheme.onPrimary,
+                        tint = if (accent == null) scheme.onPrimary else ink,
                         modifier = Modifier.size(22.dp),
                     )
                 }

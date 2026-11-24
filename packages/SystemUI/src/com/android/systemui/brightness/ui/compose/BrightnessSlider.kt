@@ -188,13 +188,16 @@ fun BrightnessSlider(
             null
         }
     val styledColors = qsSliderColors(sliderStyle)
-    val gradient = brightnessGradient()?.takeIf { styledColors == null }
+    val gradient = brightnessGradient()
     val gradientBrush = gradient?.brush
     val gradientTickSample = gradient?.mid ?: Color.Transparent
     val gradientTickColor = rememberContrastColorOn(gradientTickSample)
     val colors =
-        styledColors
-            ?: if (gradientBrush != null) {
+        when {
+            styledColors != null && gradient != null ->
+                styledColors.gradientActiveTrack(gradient.endColor)
+            styledColors != null -> styledColors
+            gradientBrush != null ->
                 SystemUISliderColors.Defaults.copy(
                     activeTrackColor = Color.Transparent,
                     inactiveTrackColor = Color.Transparent,
@@ -202,9 +205,8 @@ fun BrightnessSlider(
                     disabledThumbColor = gradient.endColor.copy(alpha = 0.38f),
                     activeTickColor = gradientTickColor,
                 )
-            } else {
-                SystemUISliderColors.Defaults
-            }
+            else -> SystemUISliderColors.Defaults
+        }
 
     // The value state is recreated every time gammaValue changes, so we recreate this derivedState
     // We have to use value as that's the value that changes when the user is dragging (gammaValue
@@ -401,7 +403,9 @@ fun BrightnessSlider(
                         .height(dimensions.trackHeight)
                         .then(
                             if (sliderStyle.neonTrack()) {
-                                Modifier.sliderNeonGlow(MaterialTheme.colorScheme.primary)
+                                Modifier.sliderNeonGlow(
+                                    gradient?.endColor ?: MaterialTheme.colorScheme.primary
+                                )
                             } else {
                                 Modifier
                             }
@@ -433,7 +437,7 @@ fun BrightnessSlider(
                                         )
                                     }
                                 }
-                                if (inactiveTrackStart < inactiveTrackEnd) {
+                                if (styledColors == null && inactiveTrackStart < inactiveTrackEnd) {
                                     clipRect(
                                         left = inactiveTrackStart,
                                         top = 0f,
@@ -730,6 +734,8 @@ fun BrightnessSliderContainer(
         )
 
     val isRestricted = restriction is PolicyRestriction.Restricted
+    val frameGradientOn = rememberQsBrightnessGradientEnabled() && sliderStyle.sliderMetrics() != null
+    val frameGradient = rememberQsGradientColors()
     Box(
         modifier =
             modifier
@@ -737,7 +743,13 @@ fun BrightnessSliderContainer(
                 .fillMaxWidth()
                 .sysuiResTag("brightness_slider")
     ) {
-        QsBrightnessSliderFrame(sliderStyle) {
+        QsBrightnessSliderFrame(
+            sliderStyle,
+            accent = if (frameGradientOn) frameGradient.end else null,
+            accentBrush =
+                if (frameGradientOn) qsGradientBrush(frameGradient.start, frameGradient.end)
+                else null,
+        ) {
         BrightnessSlider(
             enabled = enabled && !isRestricted,
             gammaValue = gamma,
