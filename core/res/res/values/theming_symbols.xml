@@ -18,4 +18,12 @@
   <java-symbol type="bool" name="config_useCustomAppNameTextColor" />
   <java-symbol type="color" name="notification_text_default_color" />
   <java-symbol type="color" name="notification_icon_default_color" />
+
+  <!-- PURE_COLOR theming -->
+  <java-symbol type="bool" name="pure_color_has_accent" />
+  <java-symbol type="bool" name="pure_color_has_tertiary" />
+  <java-symbol type="bool" name="pure_color_use_declared_tertiary" />
+  <java-symbol type="color" name="pure_color_accent" />
+  <java-symbol type="color" name="pure_color_tertiary" />
+  <java-symbol type="integer" name="pure_color_tertiary_hue_delta" />
 </resources>

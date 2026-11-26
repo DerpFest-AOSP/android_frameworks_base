@@ -21,4 +21,10 @@
     <!-- True if the notification app title should use notification_text_default_color instead of the app icon color
           (which can be altered when config_allowNotificationIconTextTinting is set to true) -->
     <bool name="config_useCustomAppNameTextColor">false</bool>
+
+    <!-- PURE_COLOR theming -->
+    <bool name="pure_color_has_accent">true</bool>
+    <bool name="pure_color_has_tertiary">false</bool>
+    <bool name="pure_color_use_declared_tertiary">false</bool>
+    <integer name="pure_color_tertiary_hue_delta">60</integer>
 </resources>
