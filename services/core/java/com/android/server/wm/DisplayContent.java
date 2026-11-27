@@ -5584,6 +5584,31 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         }
     }
 
+    boolean isLmoFreeformDisplay() {
+        return isFreeformDisplay;
+    }
+
+    /**
+     * Freeform windows keep {@link Display#FLAG_STEAL_TOP_FOCUS_DISABLED} so gesture navigation
+     * stays on the primary display. That also makes the input method reject text fields on this
+     * display, because only the top focused display may start input. Allow the requesting window
+     * when it belongs to this display. The keyboard is shown on the fallback display.
+     */
+    boolean allowsImeClientWithoutTopFocus(@Nullable InputTarget target, int uid, int pid) {
+        if (!isFreeformDisplay || !isTrusted() || !hasOwnFocus() || target == null) {
+            return false;
+        }
+        if (getImePolicy() != DISPLAY_IME_POLICY_FALLBACK_DISPLAY) {
+            return false;
+        }
+        final WindowState win = target.getWindowState();
+        return win != null
+                && win.getDisplayContent() == this
+                && win.mSession.mUid == uid
+                && win.mSession.mPid == pid
+                && win.canReceiveKeys();
+    }
+
     boolean isInputMethodClientFocus(int uid, int pid) {
         final WindowState imeLayeringTarget = computeImeLayeringTarget(false /* update */);
         if (imeLayeringTarget == null) {

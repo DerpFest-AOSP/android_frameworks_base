@@ -9054,9 +9054,20 @@ public class WindowManagerService extends IWindowManager.Stub
                             + " from window: " + tokenDisplayId);
                     return ImeClientFocusResult.DISPLAY_ID_MISMATCH;
                 }
-                if (displayContent == null
-                        || displayContent.getDisplayId() != displayId
-                        || !displayContent.hasAccess(uid)) {
+                final DisplayContent clientDisplay = target.getDisplayContent();
+                // Freeform displays cannot become the top focused display, or system
+                // navigation would leave the primary display. Still let their text
+                // fields open the keyboard on the fallback display.
+                final boolean clientIsTopFocused = displayContent != null
+                        && displayContent.getDisplayId() == displayId;
+                if (!clientIsTopFocused) {
+                    if (clientDisplay != null && clientDisplay.hasAccess(uid)
+                            && clientDisplay.allowsImeClientWithoutTopFocus(target, uid, pid)) {
+                        return ImeClientFocusResult.HAS_IME_FOCUS;
+                    }
+                    return ImeClientFocusResult.INVALID_DISPLAY_ID;
+                }
+                if (displayContent == null || !displayContent.hasAccess(uid)) {
                     return ImeClientFocusResult.INVALID_DISPLAY_ID;
                 }
 

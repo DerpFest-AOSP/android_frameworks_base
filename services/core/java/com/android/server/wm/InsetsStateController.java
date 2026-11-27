@@ -23,6 +23,7 @@ import static android.view.InsetsSource.FLAG_FORCE_CONSUMING;
 import static android.view.InsetsSource.ID_IME;
 import static android.view.WindowInsets.Type.displayCutout;
 import static android.view.WindowInsets.Type.ime;
+import static android.view.WindowManager.DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
 import static android.view.WindowInsets.Type.mandatorySystemGestures;
 import static android.view.WindowInsets.Type.systemGestures;
 
@@ -30,7 +31,9 @@ import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_IME;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.os.IBinder;
 import android.os.Trace;
+import android.os.UserHandle;
 import android.util.ArrayMap;
 import android.util.ArraySet;
 import android.util.SparseArray;
@@ -43,6 +46,7 @@ import android.view.WindowInsets;
 import android.view.WindowInsets.Type.InsetsType;
 import android.view.inputmethod.ImeTracker;
 
+import com.android.internal.inputmethod.SoftInputShowHideReason;
 import com.android.internal.protolog.ProtoLog;
 import com.android.server.inputmethod.InputMethodManagerInternal;
 
@@ -262,6 +266,11 @@ class InsetsStateController {
 
     void onRequestedVisibleTypesChanged(@NonNull InsetsTarget caller, @InsetsType int changedTypes,
             @Nullable ImeTracker.Token statsToken) {
+        if ((changedTypes & WindowInsets.Type.ime()) != 0) {
+            // A freeform display has no IME window of its own. A visibility request there is
+            // otherwise dropped, so hand it to the display that actually shows the keyboard.
+            forwardFreeformImeVisibility(caller, statsToken);
+        }
         boolean changed = false;
         boolean hasImeProvider = false;
         for (int i = mProviders.size() - 1; i >= 0; i--) {
@@ -291,6 +300,42 @@ class InsetsStateController {
 
             mDisplayContent.getDisplayPolicy().updateSystemBarAttributes();
         }
+    }
+
+    /**
+     * Freeform virtual displays use {@link android.view.WindowManager#DISPLAY_IME_POLICY_FALLBACK_DISPLAY},
+     * and they usually have no IME window. Show or hide the keyboard on the fallback display.
+     */
+    private void forwardFreeformImeVisibility(@NonNull InsetsTarget caller,
+            @Nullable ImeTracker.Token statsToken) {
+        if (!mDisplayContent.isLmoFreeformDisplay()
+                || mDisplayContent.getImePolicy() != DISPLAY_IME_POLICY_FALLBACK_DISPLAY
+                || !(caller instanceof InsetsControlTarget)) {
+            return;
+        }
+        final WindowState win = InsetsControlTarget.asWindowOrNull((InsetsControlTarget) caller);
+        if (win == null) {
+            return;
+        }
+        final boolean imeVisible = caller.isRequestedVisible(WindowInsets.Type.ime());
+        final InsetsControlTarget host = mDisplayContent.getImeHost(win);
+        final ImeTracker.Token token = statsToken != null ? statsToken
+                : ImeTracker.forLogging().onStart(
+                        imeVisible ? ImeTracker.TYPE_SHOW : ImeTracker.TYPE_HIDE,
+                        ImeTracker.ORIGIN_SERVER,
+                        imeVisible ? SoftInputShowHideReason.SHOW_SOFT_INPUT
+                                : SoftInputShowHideReason.HIDE_SOFT_INPUT,
+                        false /* fromUser */, UserHandle.USER_NULL, mDisplayContent.getDisplayId());
+        if (host != null && host != caller) {
+            host.setImeInputTargetRequestedVisibility(imeVisible, token);
+        }
+        final var listener = mDisplayContent.mWmService.mOnImeRequestedChangedListener;
+        if (listener == null) {
+            return;
+        }
+        final IBinder windowToken = win.mClient.asBinder();
+        mDisplayContent.mWmService.mH.post(() ->
+                listener.onImeRequestedChanged(windowToken, imeVisible, token));
     }
 
     @InsetsType
