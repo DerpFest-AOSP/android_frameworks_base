@@ -48,17 +48,21 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.android.compose.PlatformSliderColors
+import com.android.systemui.brightness.ui.compose.QsSliderSideIcon
 import com.android.systemui.brightness.ui.compose.gradientActiveTrack
 import com.android.systemui.brightness.ui.compose.neonTrack
 import com.android.systemui.brightness.ui.compose.qsSliderColors
 import com.android.systemui.brightness.ui.compose.rememberQsSliderStyle
 import com.android.systemui.brightness.ui.compose.sliderMetrics
 import com.android.systemui.brightness.ui.compose.sliderNeonGlow
+import com.android.systemui.brightness.ui.compose.sliderSideIconGap
 import com.android.systemui.common.shared.colors.SystemUISliderColors
 import com.android.systemui.common.ui.compose.Icon
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.haptics.slider.compose.ui.SliderHapticsViewModel
+import com.android.systemui.qs.panels.shared.model.QsTileStyle
 import com.android.systemui.qs.ui.compose.borderOnFocus
+import com.android.systemui.qs.ui.compose.qsGradientBrush
 import com.android.systemui.res.R
 import com.android.systemui.volume.dialog.sliders.ui.compose.SliderTrack
 import com.android.systemui.volume.dialog.sliders.ui.compose.rememberVolumeSliderGradient
@@ -102,6 +106,7 @@ fun VolumeSlider(
             )
         }
     val trackCornerSize = if (metrics == null) trackCornerSize else metrics.trackHeight / 2
+    val sideIconGap = sliderStyle.sliderSideIconGap()
     val materialSliderColors = qsSliderColors(sliderStyle) ?: materialSliderColors
     val gradient = rememberVolumeSliderGradient(isVertical = false)
     val trackAndThumbColors =
@@ -134,11 +139,33 @@ fun VolumeSlider(
                 modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
             )
         }
+        val showSideIcon = sideIconGap != null && state.icon != null
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth().padding(vertical = dimensions.verticalPadding),
+            horizontalArrangement = Arrangement.spacedBy(sideIconGap ?: 8.dp),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .padding(vertical = dimensions.verticalPadding)
+                    .padding(start = if (showSideIcon && sliderStyle != QsTileStyle.DUO) 8.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (showSideIcon) {
+                val volumeIcon = state.icon
+                if (volumeIcon != null) {
+                    QsSliderSideIcon(
+                        style = sliderStyle,
+                        accent = gradient?.endColor,
+                        accentBrush =
+                            if (gradient != null && sliderStyle == QsTileStyle.DUO) {
+                                qsGradientBrush(gradient.startColor, gradient.endColor)
+                            } else {
+                                null
+                            },
+                        onClick = onIconTapped,
+                    ) {
+                        Icon(icon = volumeIcon, modifier = Modifier.size(22.dp))
+                    }
+                }
+            }
             if (state is SliderState.Empty) {
                 // reserve the space for the slider to avoid excess resizing
                 Spacer(modifier = Modifier.weight(1f).height(dimensions.thumbHeight))
@@ -173,45 +200,62 @@ fun VolumeSlider(
                             allowGradient = true,
                             scrimInactive = metrics == null,
                             activeTrackEndIcon =
-                                state.icon?.let { icon ->
-                                    { iconsState ->
-                                        SliderIcon(
-                                            icon = {
-                                                Icon(
-                                                    icon = icon,
-                                                    tint = null,
-                                                    modifier =
-                                                        Modifier.size(dimensions.iconSize)
-                                                            .testTag(
-                                                                VolumeSlidersMotionTestKeys
-                                                                    .ACTIVE_ICON_TAG
-                                                            ),
-                                                )
-                                            },
-                                            isVisible = !iconsState.isInactiveTrackEndIconVisible,
-                                        )
-                                    }
-                                },
+                                if (showSideIcon) null
+                                else
+                                    state.icon?.let { icon ->
+                                        { iconsState ->
+                                            SliderIcon(
+                                                icon = {
+                                                    Icon(
+                                                        icon = icon,
+                                                        tint =
+                                                            if (metrics != null) {
+                                                                { trackAndThumbColors.activeTickColor }
+                                                            } else {
+                                                                null
+                                                            },
+                                                        modifier =
+                                                            Modifier.size(dimensions.iconSize)
+                                                                .testTag(
+                                                                    VolumeSlidersMotionTestKeys
+                                                                        .ACTIVE_ICON_TAG
+                                                                ),
+                                                    )
+                                                },
+                                                isVisible = !iconsState.isInactiveTrackEndIconVisible,
+                                            )
+                                        }
+                                    },
                             inactiveTrackEndIcon =
-                                state.icon?.let { icon ->
-                                    { iconsState ->
-                                        SliderIcon(
-                                            icon = {
-                                                Icon(
-                                                    icon = icon,
-                                                    tint = null,
-                                                    modifier =
-                                                        Modifier.size(dimensions.iconSize)
-                                                            .testTag(
-                                                                VolumeSlidersMotionTestKeys
-                                                                    .INACTIVE_ICON_TAG
-                                                            ),
-                                                )
-                                            },
-                                            isVisible = iconsState.isInactiveTrackEndIconVisible,
-                                        )
-                                    }
-                                },
+                                if (showSideIcon) null
+                                else
+                                    state.icon?.let { icon ->
+                                        { iconsState ->
+                                            SliderIcon(
+                                                icon = {
+                                                    Icon(
+                                                        icon = icon,
+                                                        tint =
+                                                            if (metrics != null) {
+                                                                {
+                                                                    trackAndThumbColors
+                                                                        .inactiveTickColor
+                                                                }
+                                                            } else {
+                                                                null
+                                                            },
+                                                        modifier =
+                                                            Modifier.size(dimensions.iconSize)
+                                                                .testTag(
+                                                                    VolumeSlidersMotionTestKeys
+                                                                        .INACTIVE_ICON_TAG
+                                                                ),
+                                                    )
+                                                },
+                                                isVisible = iconsState.isInactiveTrackEndIconVisible,
+                                            )
+                                        }
+                                    },
                             trackCornerSize = trackCornerSize,
                         )
                     },

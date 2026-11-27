@@ -19,16 +19,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SliderColors
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -51,7 +55,7 @@ import com.android.systemui.res.R
  * Track and thumb sizes for a slider look.
  *
  * Adapted from Resurrected Remix slider chrome (Apache-2.0). Colors come from the current
- * Material theme. [hideTrackIcon] is the brightness glyph, which moves out beside the track.
+ * Material theme. [hideTrackIcon] moves the glyph out beside the track. Tall tracks keep it inside.
  */
 data class QsSliderMetrics(
     val trackHeight: Dp,
@@ -73,6 +77,19 @@ fun QsTileStyle.sliderMetrics(): QsSliderMetrics? =
     }
 
 fun QsTileStyle.neonTrack(): Boolean = this == QsTileStyle.NEON
+
+/**
+ * Gap between a side glyph and the track, or null when the glyph stays inside the track.
+ * Neon, Blueprint, and Soft are too thin to hold an icon. Duo keeps the glyph in its own segment.
+ */
+fun QsTileStyle.sliderSideIconGap(): Dp? =
+    when (this) {
+        QsTileStyle.DUO -> 3.dp
+        QsTileStyle.NEON,
+        QsTileStyle.BLUEPRINT,
+        QsTileStyle.SOFT -> 14.dp
+        else -> null
+    }
 
 /** Reads and observes [Settings.System.QS_SLIDER_STYLE]. */
 @Composable
@@ -236,8 +253,45 @@ fun QsBrightnessSliderFrame(
     accentBrush: Brush? = null,
     content: @Composable () -> Unit,
 ) {
+    val gap = style.sliderSideIconGap()
+    if (gap == null) {
+        content()
+        return
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(gap),
+        modifier =
+            Modifier.fillMaxWidth()
+                .then(if (style != QsTileStyle.DUO) Modifier.padding(start = 8.dp) else Modifier),
+    ) {
+        QsSliderSideIcon(style, accent, accentBrush) {
+            Icon(
+                painter = painterResource(R.drawable.ic_brightness_full),
+                contentDescription = null,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Box(modifier = Modifier.weight(1f)) { content() }
+    }
+}
+
+/**
+ * Glyph beside a thin slider track. Neon, Blueprint, and Soft draw it in the accent. Duo draws it
+ * in the accent segment. The icon uses [LocalContentColor], so it stays readable on that fill.
+ */
+@Composable
+fun QsSliderSideIcon(
+    style: QsTileStyle,
+    accent: Color? = null,
+    accentBrush: Brush? = null,
+    onClick: (() -> Unit)? = null,
+    icon: @Composable () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     val ink = rememberContrastColorOn(accent ?: scheme.primary)
+    val click =
+        if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick)
     when (style) {
         QsTileStyle.NEON,
         QsTileStyle.BLUEPRINT,
@@ -246,45 +300,29 @@ fun QsBrightnessSliderFrame(
                 accent
                     ?: if (style == QsTileStyle.NEON) scheme.primary
                     else scheme.onSurface.copy(alpha = .7f)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.fillMaxWidth().padding(start = 8.dp),
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(22.dp).then(click),
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_brightness_full),
-                    contentDescription = null,
-                    tint = sun,
-                    modifier = Modifier.size(22.dp),
-                )
-                Box(modifier = Modifier.weight(1f)) { content() }
+                CompositionLocalProvider(LocalContentColor provides sun) { icon() }
             }
         }
-        QsTileStyle.DUO ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                modifier = Modifier.fillMaxWidth(),
+        QsTileStyle.DUO -> {
+            val segment = RoundedCornerShape(18.dp, 6.dp, 6.dp, 18.dp)
+            val onSegment = if (accent == null) scheme.onPrimary else ink
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                    Modifier.size(52.dp)
+                        .then(
+                            if (accentBrush != null) Modifier.background(accentBrush, segment)
+                            else Modifier.background(accent ?: scheme.primary, segment)
+                        )
+                        .then(click),
             ) {
-                val segment = RoundedCornerShape(18.dp, 6.dp, 6.dp, 18.dp)
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier =
-                        Modifier.size(52.dp)
-                            .then(
-                                if (accentBrush != null) Modifier.background(accentBrush, segment)
-                                else Modifier.background(accent ?: scheme.primary, segment)
-                            ),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_brightness_full),
-                        contentDescription = null,
-                        tint = if (accent == null) scheme.onPrimary else ink,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-                Box(modifier = Modifier.weight(1f)) { content() }
+                CompositionLocalProvider(LocalContentColor provides onSegment) { icon() }
             }
-        else -> content()
+        }
+        else -> Unit
     }
 }
