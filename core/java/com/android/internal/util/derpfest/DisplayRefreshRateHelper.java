@@ -13,8 +13,6 @@ import android.os.UserHandle;
 import android.provider.Settings;
 import android.view.Display;
 
-import com.android.internal.R;
-
 import java.util.ArrayList;
 import java.util.Comparator;
 
@@ -57,9 +55,8 @@ public class DisplayRefreshRateHelper {
     }
 
     public int getMinimumRefreshRate() {
-        final int refreshRate = mContext.getResources().getInteger(
-                R.integer.config_defaultRefreshRate);
-        final float defaultRefreshRate = refreshRate != 0 ? (float) refreshRate : DEFAULT_REFRESH_RATE;
+        final float defaultRefreshRate = mRefreshRateList.size() != 0
+                ? (float) mRefreshRateList.get(0) : DEFAULT_REFRESH_RATE;
         final int ret = (int) Settings.System.getFloatForUser(mContext.getContentResolver(),
                 MIN_REFRESH_RATE, defaultRefreshRate, UserHandle.USER_SYSTEM);
         if (mRefreshRateList.size() != 0 && !mRefreshRateList.contains(ret)) {
@@ -69,9 +66,8 @@ public class DisplayRefreshRateHelper {
     }
 
     public int getPeakRefreshRate() {
-        final int refreshRate = mContext.getResources().getInteger(
-                R.integer.config_defaultPeakRefreshRate);
-        final float defaultPeakRefreshRate = refreshRate != 0 ? (float) refreshRate : DEFAULT_REFRESH_RATE;
+        final float defaultPeakRefreshRate = mRefreshRateList.size() != 0
+                ? (float) mRefreshRateList.get(mRefreshRateList.size() - 1) : DEFAULT_REFRESH_RATE;
         final int ret = (int) Settings.System.getFloatForUser(mContext.getContentResolver(),
                 PEAK_REFRESH_RATE, defaultPeakRefreshRate, UserHandle.USER_SYSTEM);
         if (mRefreshRateList.size() != 0 && !mRefreshRateList.contains(ret)) {
