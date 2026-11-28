@@ -264,7 +264,7 @@ public interface CentralSurfaces extends Dumpable, LifecycleOwner, CoreStartable
 
     GameSpaceManager getGameSpaceManager();
 
-    void brightnessControl(MotionEvent event);
+    boolean brightnessControl(MotionEvent event);
 
     void onBrightnessChanged(boolean upOrCancel);
 

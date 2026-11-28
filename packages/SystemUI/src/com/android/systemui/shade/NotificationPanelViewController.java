@@ -511,6 +511,7 @@ public final class NotificationPanelViewController implements
     private GestureDetector mDoubleTapGesture;
     private boolean mBrightnessControl;
     private boolean mBrightnessControlLockscreen;
+    private boolean mBrightnessControlEngaged;
 
     private final KeyguardIndicationController mKeyguardIndicationController;
     private int mHeadsUpInset;
@@ -4268,22 +4269,33 @@ public final class NotificationPanelViewController implements
                 return false;
             }
             if (mBrightnessControl) {
-                final int actionIndex = event.getActionIndex();
-                final float swipeY = event.getY(actionIndex);
-                if (swipeY < mStatusBarMinHeight &&
-                        (mBarState != KEYGUARD || mBrightnessControlLockscreen)) {
+                final int action = event.getActionMasked();
+                if (mBrightnessControlEngaged) {
                     mCentralSurfaces.brightnessControl(event);
-                    final int action = event.getActionMasked();
                     if (action == MotionEvent.ACTION_UP
                             || action == MotionEvent.ACTION_CANCEL) {
+                        mBrightnessControlEngaged = false;
                         mCentralSurfaces.onBrightnessChanged(true);
+                        mCentralSurfaces.cancelBrightnessControl();
                     }
                     return true;
+                }
+                if (!handled) {
+                    final int actionIndex = event.getActionIndex();
+                    final float swipeY = event.getY(actionIndex);
+                    if (swipeY < mStatusBarMinHeight
+                            && ((mBarState != KEYGUARD && isFullyCollapsed())
+                                    || (mBarState == KEYGUARD && mBrightnessControlLockscreen))) {
+                        if (mCentralSurfaces.brightnessControl(event)) {
+                            mBrightnessControlEngaged = true;
+                            return true;
+                        }
+                    }
                 }
             }
             if (!mHeadsUpTouchHelper.isTrackingHeadsUp() && mQsController.handleTouch(
                     event, isFullyCollapsed(), isShadeOrQsHeightAnimationRunning())) {
-                if (mBrightnessControl) {
+                if (mBrightnessControl && !mBrightnessControlEngaged) {
                     mCentralSurfaces.cancelBrightnessControl();
                 }
                 if (event.getActionMasked() != MotionEvent.ACTION_MOVE) {

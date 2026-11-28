@@ -158,7 +158,7 @@ abstract class CentralSurfacesEmptyImpl : CentralSurfaces {
         associatedView: ExpandableNotificationRow?
     ): ActivityTransitionAnimator.Controller? = null
 
-    override fun brightnessControl(event: MotionEvent?) {}
+    override fun brightnessControl(event: MotionEvent?): Boolean = false
 
     override fun onBrightnessChanged(upOrCancel: Boolean) {}
 
