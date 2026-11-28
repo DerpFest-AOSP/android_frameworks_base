@@ -7684,6 +7684,14 @@ public final class Settings {
         public static final String EDGE_LIGHT_ANIMATION_EFFECT = "edge_light_animation_effect";
 
         /**
+         * Draw the Pulse visualizer along the bottom of the screen while media plays.
+         * Style, color, bar count, and height come from the lockscreen Pulse settings.
+         * 1 to enable, 0 to disable. Requires {@link Secure#LOCKSCREEN_PULSE_ENABLED}.
+         * @hide
+         */
+        public static final String PULSE_NAVBAR_ENABLED = "pulse_navbar_enabled";
+
+        /**
          * Tint statusbar icons with system accent color
          * @hide
          */

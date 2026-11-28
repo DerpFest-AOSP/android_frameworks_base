@@ -20,6 +20,7 @@ import android.content.Context
 import android.media.session.PlaybackState
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.media.MediaSessionManager
+import com.android.systemui.pulse.navbar.NavbarPulse
 import com.android.systemui.util.ScrimUtils
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -74,6 +75,7 @@ class PulseViewController @Inject constructor(
 
     private var appliedShow: Boolean? = null
     private var appliedKeepCapture: Boolean? = null
+    private var navbarWantsAudio = false
 
     init {
         INSTANCE = this
@@ -86,9 +88,13 @@ class PulseViewController @Inject constructor(
 
     fun getPulseView(): PulseView = view
 
+    fun isMediaPlaybackActive(): Boolean = isMediaPlaying
+
     private fun updateState() {
         if (!pulseEnabled) {
             pulseRunning = false
+            NavbarPulse.onHostStateChanged()
+            updatePulse(pulseRunning)
             return
         }
         pulseRunning = isMediaPlaying
@@ -96,6 +102,8 @@ class PulseViewController @Inject constructor(
                 && isCollapsed
                 && ((keyguardShowing && !isDozing && !isScreenOff)
                 || (isDozing && ambientEnabled))
+        // Navbar reads pulseRunning, so publish it before capture is reconciled.
+        NavbarPulse.onHostStateChanged()
         updatePulse(pulseRunning)
     }
 
@@ -118,7 +126,7 @@ class PulseViewController @Inject constructor(
     }
 
     private fun updatePulse(show: Boolean, animated: Boolean = true) {
-        val keepCapture = pulseEnabled && (show || hapticsMode > 1)
+        val keepCapture = pulseEnabled && (show || hapticsMode > 1 || navbarWantsAudio)
         if (show == appliedShow && keepCapture == appliedKeepCapture) return
         appliedShow = show
         appliedKeepCapture = keepCapture
@@ -146,6 +154,16 @@ class PulseViewController @Inject constructor(
                 view.updateVisualizerData(data)
             }
         }
+        if (navbarWantsAudio) {
+            NavbarPulse.onAudioData(data)
+        }
+    }
+
+    /** Keeps the shared capture running while navbar pulse is on screen and the lockscreen one is not. */
+    fun setNavbarWantsAudio(wants: Boolean) {
+        if (navbarWantsAudio == wants) return
+        navbarWantsAudio = wants
+        updatePulse(pulseRunning)
     }
 
     override fun onPlaybackStateChanged(state: Int) {
@@ -154,7 +172,10 @@ class PulseViewController @Inject constructor(
     }
 
     override fun onMediaColorsChanged(color: Int?) {
-        if (pulseEnabled && color != null) view.onMediaColorsChanged(color)
+        if (color != null) {
+            if (pulseEnabled) view.onMediaColorsChanged(color)
+            NavbarPulse.onMediaColor(color)
+        }
     }
 
     override fun onKeyguardShowingChanged(showing: Boolean) {
@@ -241,5 +262,8 @@ class PulseViewController @Inject constructor(
                 "PulseViewController not initialized"
             )
         }
+
+        @JvmStatic
+        fun peek(): PulseViewController? = INSTANCE
     }
 }

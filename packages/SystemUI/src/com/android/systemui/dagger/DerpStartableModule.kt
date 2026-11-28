@@ -6,6 +6,7 @@ package com.android.systemui.dagger
 
 import com.android.systemui.CoreStartable
 import com.android.systemui.hotspot.HotspotDataLimitController
+import com.android.systemui.pulse.navbar.NavbarPulse
 import com.android.systemui.statusbar.policy.NetworkSpeedController
 import dagger.Binds
 import dagger.Module
@@ -24,4 +25,9 @@ abstract class DerpStartableModule {
     @IntoMap
     @ClassKey(HotspotDataLimitController::class)
     abstract fun bindHotspotDataLimitController(impl: HotspotDataLimitController): CoreStartable
+
+    @Binds
+    @IntoMap
+    @ClassKey(NavbarPulse::class)
+    abstract fun bindNavbarPulse(impl: NavbarPulse): CoreStartable
 }
