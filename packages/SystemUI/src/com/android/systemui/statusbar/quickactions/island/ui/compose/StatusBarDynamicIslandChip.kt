@@ -245,8 +245,10 @@ fun StatusBarDynamicIslandChip(
             is PopupContentModel.Media ->
                 if (popupContent.model.isPlaying) {
                     UprightContent {
+                        // The collapse animation keeps this row composed at alpha 0. A visualizer
+                        // session captures audio the whole time, so stop it once the chip is gone.
                         AudioReactiveBars(
-                            isPlaying = true,
+                            isPlaying = collapseState.contentAlpha > 0.01f,
                             color = chipContentColor,
                         )
                     }
