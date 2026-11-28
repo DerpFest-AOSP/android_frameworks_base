@@ -23,6 +23,8 @@ import com.android.systemui.axdynamicbar.model.RecordingState
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.util.ScrimUtils
+import java.util.Collections
+import java.util.LinkedHashMap
 import java.util.Objects
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -89,6 +91,9 @@ constructor(
             addAll(ALARM_PACKAGES)
             addAll(RECORDER_PACKAGES)
         }
+
+        private const val MAX_NOTIFICATION_EVENTS = 10
+        private const val MAX_SEEN_SIGNATURES = 256
     }
 
     private val _timerEvent = MutableStateFlow<IslandEvent.Timer?>(null)
@@ -150,7 +155,13 @@ constructor(
 
     var activeMediaPackageProvider: (() -> String?)? = null
 
-    private val seenSignatures = mutableMapOf<String, Long>()
+    private val seenSignatures: MutableMap<String, Long> =
+        Collections.synchronizedMap(
+            object : LinkedHashMap<String, Long>(64, 0.75f, true) {
+                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?) =
+                    size > MAX_SEEN_SIGNATURES
+            }
+        )
 
     /**
      * Keys that may still be shown. Cleared on removal and on dismiss so a late coalesce cannot
@@ -690,7 +701,7 @@ constructor(
         synchronized(notificationLock) {
             if (event.sbn.key !in activeNotificationKeys) return
             _notificationEvents.update { list ->
-                listOf(event) + list.filter { it.id != event.id }
+                (listOf(event) + list.filter { it.id != event.id }).take(MAX_NOTIFICATION_EVENTS)
             }
         }
     }
