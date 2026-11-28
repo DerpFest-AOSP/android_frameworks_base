@@ -2557,6 +2557,17 @@ public class DisplayModeDirector {
                 return;
             }
 
+            // Brightness falls and the light sensor is dropped while the display is off. Clearing
+            // the zone vote then lets the panel run at full rate on the next wake until the sensor
+            // reports again.
+            if (mDefaultDisplayState != Display.STATE_UNKNOWN && !isDeviceActive()) {
+                if (mLoggingEnabled) {
+                    Slog.d(TAG, "Display not on (state=" + mDefaultDisplayState
+                            + "), keeping flicker refresh rate votes");
+                }
+                return;
+            }
+
             boolean insideLowZone = hasValidLowZone() && isInsideLowZone(mBrightness, mAmbientLux);
             if (insideLowZone) {
                 if (hasLowLightVrrConfig()) {
@@ -2634,6 +2645,12 @@ public class DisplayModeDirector {
             if (mDefaultDisplayState != state) {
                 mDefaultDisplayState = state;
                 updateSensorStatus();
+                if (isDeviceActive()) {
+                    // Votes are frozen while the display is not on; refresh them now.
+                    synchronized (mLock) {
+                        updateFlickerRefreshRateVotes();
+                    }
+                }
             }
         }
 
