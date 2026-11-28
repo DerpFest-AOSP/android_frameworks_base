@@ -219,7 +219,16 @@ constructor(
         params.gravity = Gravity.TOP or Gravity.FILL_HORIZONTAL
         params.title = "AxDynamicBarExpanded"
 
-        windowManager.addView(view, params)
+        try {
+            windowManager.addView(view, params)
+        } catch (e: RuntimeException) {
+            view.viewTreeObserver.takeIf { it.isAlive }
+                ?.removeOnComputeInternalInsetsListener(touchableInsetsListener)
+            lifecycleOwner.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+            panelLifecycleOwner = null
+            android.util.Log.w("AxDynamicBarExpanded", "Unable to add overlay", e)
+            return
+        }
         overlayView = view
     }
 
@@ -233,12 +242,18 @@ constructor(
         overlayView?.let { view ->
             view.viewTreeObserver.takeIf { it.isAlive }
                 ?.removeOnComputeInternalInsetsListener(touchableInsetsListener)
+            view.setOnTouchListener(null)
+            view.setOnApplyWindowInsetsListener(null)
             panelLifecycleOwner?.apply {
                 handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
                 handleLifecycleEvent(Lifecycle.Event.ON_STOP)
                 handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
             }
-            windowManager.removeViewImmediate(view)
+            try {
+                windowManager.removeViewImmediate(view)
+            } catch (_: IllegalArgumentException) {
+            }
+            view.disposeComposition()
         }
         overlayView = null
         panelLifecycleOwner = null
