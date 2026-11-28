@@ -14,6 +14,7 @@ import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.SystemClock
 import android.util.Log
+import android.util.LruCache
 import com.android.systemui.axdynamicbar.model.IslandEvent
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
@@ -54,6 +55,8 @@ constructor(
     @Volatile private var sessionMediaColor: Int = 0
     @Volatile private var sessionAlbumArt: Drawable? = null
     @Volatile private var sessionAppIcon: Drawable? = null
+
+    private val customActionIconCache = LruCache<String, Drawable>(16)
 
     private val trackHelper: MediaSessionTrackHelper by lazy {
         MediaSessionTrackHelper.getInstance(context)
@@ -147,12 +150,20 @@ constructor(
                     ca.name?.toString()?.takeIf { it.isNotEmpty() }
                         ?: return@mapNotNull null
                 val act = ca.action?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-                val icon = try {
+                val icon =
                     if (ca.icon != 0) {
-                        DrawableIcon.createWithResource(pkg, ca.icon)
-                            .loadDrawable(context)
-                    } else null
-                } catch (_: Exception) { null }
+                        val key = "$pkg:${ca.icon}"
+                        customActionIconCache.get(key)
+                            ?: try {
+                                DrawableIcon.createWithResource(pkg, ca.icon)
+                                    .loadDrawable(context)
+                                    ?.also { customActionIconCache.put(key, it) }
+                            } catch (_: Exception) {
+                                null
+                            }
+                    } else {
+                        null
+                    }
                 IslandEvent.MediaCustomAction(label = lbl, action = act, icon = icon)
             } ?: emptyList()
         val appIcon = sessionAppIcon ?: try {
@@ -317,6 +328,7 @@ constructor(
         sessionMediaColor = 0
         sessionAlbumArt = null
         sessionAppIcon = null
+        customActionIconCache.evictAll()
     }
 
     fun clear() {
