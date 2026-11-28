@@ -9227,6 +9227,14 @@ public class WindowManagerService extends IWindowManager.Stub
         }
 
         @Override
+        public boolean isLmoFreeformDisplay(int displayId) {
+            synchronized (mGlobalLock) {
+                final DisplayContent dc = mRoot.getDisplayContent(displayId);
+                return dc != null && dc.isLmoFreeformDisplay();
+            }
+        }
+
+        @Override
         public void onDisplayUiModeChanged(int displayId) {
             synchronized (mGlobalLock) {
                 final DisplayContent displayContent = getDisplayContentOrCreate(displayId, null);

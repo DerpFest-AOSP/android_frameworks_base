@@ -3077,10 +3077,12 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
         // Skip update IME status when current token display is not same as focused display.
         // Note that we still need to update IME status when focusing external display
         // that does not support system decoration and fallback to show IME on default
-        // display since it is intentional behavior.
+        // display since it is intentional behavior. Freeform displays draw their own
+        // keyboard and cannot become the top focused display.
         final var bindingController = userData.mBindingController;
         final int curDisplayId = bindingController.getCurDisplayId();
-        if (curDisplayId != topFocusedDisplayId && curDisplayId != FALLBACK_DISPLAY_ID) {
+        if (curDisplayId != topFocusedDisplayId && curDisplayId != FALLBACK_DISPLAY_ID
+                && !mWindowManagerInternal.isLmoFreeformDisplay(curDisplayId)) {
             return;
         }
         bindingController.setImeWindowVis(vis);
@@ -4207,6 +4209,29 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
         return allowedImes;
     }
 
+    /**
+     * @return whether the keyboard currently belongs to a freeform display. That display cannot
+     *         become the top focused display, so the window under the floating window still
+     *         reports focus.
+     */
+    @GuardedBy("ImfLock.class")
+    private boolean freeformOwnsImeLocked(@NonNull UserData userData,
+            @NonNull InputMethodBindingController bindingController) {
+        final ClientState focused = userData.mImeBindingState.mFocusedWindowClient;
+        if (focused != null
+                && mWindowManagerInternal.isLmoFreeformDisplay(focused.mSelfReportedDisplayId)) {
+            return true;
+        }
+        final ClientState cur = userData.mCurClient;
+        if (cur != null
+                && mWindowManagerInternal.isLmoFreeformDisplay(cur.mSelfReportedDisplayId)) {
+            return true;
+        }
+        return mWindowManagerInternal.isLmoFreeformDisplay(bindingController.getCurDisplayId())
+                || mWindowManagerInternal.isLmoFreeformDisplay(
+                        bindingController.getSelectedDisplayId());
+    }
+
     @GuardedBy("ImfLock.class")
     @NonNull
     private InputBindResult startInputOrWindowGainedFocusInternalLocked(
@@ -4247,6 +4272,17 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
                 (startInputFlags & StartInputFlags.WINDOW_GAINED_FOCUS) != 0;
         final int toolType = editorInfo != null
                 ? editorInfo.getInitialToolType() : MotionEvent.TOOL_TYPE_UNKNOWN;
+
+        // The window under the floating window stays focused. Its focus checks are not always
+        // marked as a window-focus gain, and they have no text field. Letting them through
+        // hides the keyboard and moves it off the floating window before that window can draw it.
+        if (!isTextEditor
+                && freeformOwnsImeLocked(userData, bindingController)
+                && !mWindowManagerInternal.isLmoFreeformDisplay(cs.mSelfReportedDisplayId)) {
+            return new InputBindResult(
+                    InputBindResult.ResultCode.SUCCESS_REPORT_WINDOW_FOCUS_ONLY,
+                    null, null, null, null, -1, false);
+        }
 
         // Init the IME target window state (e.g. whether there is a focused editor or IME focus has
         // changed from another window).
@@ -4309,17 +4345,26 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
                     isShow = false;
                     break;
             }
-            final var statsToken = createStatsTokenForFocusedClient(isShow, imeVisRes.getReason(),
-                    userId);
-            setImeVisibilityOnFocusedWindowClient(imeVisRes.isVisible(), userData, statsToken);
-            if (imeVisRes.getReason() == SoftInputShowHideReason.HIDE_UNSPECIFIED_WINDOW) {
-                // If focused display changed, we should unbind the IME
-                // to make app window in previous display relayout after Ime
-                // window token removed.
-                // Note that we can trust client's display ID as long as it matches
-                // to the display ID obtained from the window.
-                if (cs.mSelfReportedDisplayId != bindingController.getCurDisplayId()) {
-                    bindingController.unbindIme();
+            // Focusing the floating window reports no editor before the text field is
+            // attached. That is not a display switch, so leave the keyboard bound.
+            final boolean freeformWindowFocus =
+                    imeVisRes.getReason() == SoftInputShowHideReason.HIDE_UNSPECIFIED_WINDOW
+                            && mWindowManagerInternal.isLmoFreeformDisplay(
+                                    cs.mSelfReportedDisplayId);
+            if (!freeformWindowFocus) {
+                final var statsToken = createStatsTokenForFocusedClient(isShow,
+                        imeVisRes.getReason(), userId);
+                setImeVisibilityOnFocusedWindowClient(imeVisRes.isVisible(), userData,
+                        statsToken);
+                if (imeVisRes.getReason() == SoftInputShowHideReason.HIDE_UNSPECIFIED_WINDOW) {
+                    // If focused display changed, we should unbind the IME
+                    // to make app window in previous display relayout after Ime
+                    // window token removed.
+                    // Note that we can trust client's display ID as long as it matches
+                    // to the display ID obtained from the window.
+                    if (cs.mSelfReportedDisplayId != bindingController.getCurDisplayId()) {
+                        bindingController.unbindIme();
+                    }
                 }
             }
         }

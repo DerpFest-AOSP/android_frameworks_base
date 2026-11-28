@@ -4781,6 +4781,11 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
         if (!isTrusted()) {
             return DISPLAY_IME_POLICY_FALLBACK_DISPLAY;
         }
+        // The floating window is this display. Draw the keyboard here so it shows inside
+        // that window. This display cannot become the top focused display.
+        if (isFreeformDisplay) {
+            return DISPLAY_IME_POLICY_LOCAL;
+        }
         return mWmService.mDisplayWindowSettings.getImePolicyLocked(this);
     }
 
@@ -5394,8 +5399,8 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
                 WindowManager.LayoutParams.mayUseInputMethod(imeLayeringTarget.mAttrs.flags)
                         || imeLayeringTarget.mAttrs.type == TYPE_APPLICATION_STARTING;
         // Do not change parent if the window hasn't requested IME.
-        boolean inputAndLayeringTargetsDisagree = (imeInputTarget == null
-                || imeLayeringTarget.mActivityRecord != imeInputTarget.getActivityRecord());
+        boolean inputAndLayeringTargetsDisagree = imeInputTarget == null
+                || imeLayeringTarget.mActivityRecord != imeInputTarget.getActivityRecord();
         boolean inputTargetStale = imeLayeringTargetMayUseIme && inputAndLayeringTargetsDisagree;
 
         return !inputTargetStale;
@@ -5589,16 +5594,13 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
     }
 
     /**
-     * Freeform windows keep {@link Display#FLAG_STEAL_TOP_FOCUS_DISABLED} so gesture navigation
+     * Freeform windows use {@link Display#FLAG_STEAL_TOP_FOCUS_DISABLED} so gesture navigation
      * stays on the primary display. That also makes the input method reject text fields on this
      * display, because only the top focused display may start input. Allow the requesting window
-     * when it belongs to this display. The keyboard is shown on the fallback display.
+     * when it belongs to this display. The keyboard is drawn on this display.
      */
     boolean allowsImeClientWithoutTopFocus(@Nullable InputTarget target, int uid, int pid) {
         if (!isFreeformDisplay || !isTrusted() || !hasOwnFocus() || target == null) {
-            return false;
-        }
-        if (getImePolicy() != DISPLAY_IME_POLICY_FALLBACK_DISPLAY) {
             return false;
         }
         final WindowState win = target.getWindowState();

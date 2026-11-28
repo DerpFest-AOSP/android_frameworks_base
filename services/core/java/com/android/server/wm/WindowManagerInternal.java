@@ -961,6 +961,12 @@ public abstract class WindowManagerInternal {
     public abstract @DisplayImePolicy int getDisplayImePolicy(int displayId);
 
     /**
+     * @return whether {@code displayId} is an LMO freeform virtual display. The keyboard for
+     *         that display is drawn on the display itself.
+     */
+    public abstract boolean isLmoFreeformDisplay(int displayId);
+
+    /**
      * Called by UiModeManager when the UI mode for the given display has changed.
      *
      * @param displayId The id of the display
