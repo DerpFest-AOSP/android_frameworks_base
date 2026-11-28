@@ -298,42 +298,50 @@ internal fun SbnRemoteViewContent(sbn: StatusBarNotification, fallback: @Composa
 
     if (!remoteViewFailed) {
         AndroidView(
-            factory = { factoryCtx ->
-                FrameLayout(factoryCtx).apply {
-                    try {
-                        val rv = resolveRemoteViews(factoryCtx, sbn)
-                        val inflated = rv?.apply(factoryCtx, this)
-                        if (inflated != null) {
-                            addView(
-                                inflated,
-                                FrameLayout.LayoutParams(
-                                    FrameLayout.LayoutParams.MATCH_PARENT,
-                                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                                ),
-                            )
-                        } else {
-                            remoteViewFailed = true
-                        }
-                    } catch (_: Exception) {
-                        remoteViewFailed = true
-                    }
-                }
-            },
+            factory = { factoryCtx -> FrameLayout(factoryCtx) },
             update = { container ->
+                val notification = sbn.notification
+                if (notification == null) {
+                    if (container.childCount == 0) remoteViewFailed = true
+                    return@AndroidView
+                }
+                // Progress and chronometer notifications update in place. Reinflating on every
+                // pass tears the view down and flickers the card.
+                if (container.tag === notification && container.childCount > 0) {
+                    return@AndroidView
+                }
                 try {
-                    container.removeAllViews()
                     val rv = resolveRemoteViews(container.context, sbn)
-                    val inflated = rv?.apply(container.context, container)
-                    if (inflated != null) {
-                        container.addView(
-                            inflated,
-                            FrameLayout.LayoutParams(
-                                FrameLayout.LayoutParams.MATCH_PARENT,
-                                FrameLayout.LayoutParams.WRAP_CONTENT,
-                            ),
-                        )
+                    if (rv == null) {
+                        if (container.childCount == 0) remoteViewFailed = true
+                        return@AndroidView
                     }
-                } catch (_: Exception) {}
+                    val existing = if (container.childCount > 0) container.getChildAt(0) else null
+                    if (existing != null) {
+                        try {
+                            rv.reapply(container.context, existing)
+                            container.tag = notification
+                            return@AndroidView
+                        } catch (_: Exception) {
+                            container.removeAllViews()
+                        }
+                    }
+                    val inflated = rv.apply(container.context, container)
+                    if (inflated == null) {
+                        if (container.childCount == 0) remoteViewFailed = true
+                        return@AndroidView
+                    }
+                    container.addView(
+                        inflated,
+                        FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.WRAP_CONTENT,
+                        ),
+                    )
+                    container.tag = notification
+                } catch (_: Exception) {
+                    if (container.childCount == 0) remoteViewFailed = true
+                }
             },
             modifier = Modifier.fillMaxWidth().clip(ShapeIconMedium),
         )
