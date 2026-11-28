@@ -2824,8 +2824,8 @@ public final class DisplayPowerControllerTest {
         }
 
         @Override
-        DisplayPowerState getDisplayPowerState(DisplayBlanker blanker, ColorFade colorFade,
-                int displayId, int displayState) {
+        DisplayPowerState getDisplayPowerState(DisplayBlanker blanker,
+                ScreenStateAnimator screenStateAnimator, int displayId, int displayState) {
             return mDisplayPowerState;
         }
 
