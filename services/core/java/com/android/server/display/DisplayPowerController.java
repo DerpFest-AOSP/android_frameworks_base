@@ -995,8 +995,7 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
                 if (displayState == Display.STATE_OFF) {
                     return ScreenStateAnimator.MODE_COOL_DOWN;
                 } else {
-                    return mColorFadeEnabled ? ScreenStateAnimator.MODE_WARM_UP
-                            : ScreenStateAnimator.MODE_FADE;
+                    return ScreenStateAnimator.MODE_FADE;
                 }
             case SCREEN_OFF_SCALE:
                 if (displayState == Display.STATE_OFF) {
