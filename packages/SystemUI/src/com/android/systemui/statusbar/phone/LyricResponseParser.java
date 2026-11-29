@@ -635,8 +635,8 @@ final class LyricResponseParser {
 
     private static String textForCue(String text) {
         text = text.trim();
-        if (text.matches("(?i)^(lyricist|composer|arranger|written by|music)"
-                + "\\s*(:|\\uFF1A).*")) {
+        if (text.matches("(?i)^(lyricist|lyrics by|composer|composed by|arranger|written by"
+                + "|music|producer)\\s*(:|\\uFF1A).*")) {
             return "";
         }
         if (text.matches("^(\\u4F5C\\u8BCD|\\u4F5C\\u66F2|\\u7F16\\u66F2|"
