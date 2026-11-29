@@ -48,6 +48,7 @@ data class MediaControlChipModel(
     val seekTo: ((Long) -> Unit)?,
     val durationMs: Long,
     val positionMs: Long,
+    val playbackSpeed: Float = 1f,
     val canBeScrubbed: Boolean,
     val isPlaying: Boolean,
     val packageName: String? = null,

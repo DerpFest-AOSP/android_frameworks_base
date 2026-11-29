@@ -95,6 +95,7 @@ fun LyricsCard(
             val currentPosition = rememberLyricPositionMs(
                 positionMs = model.positionMs,
                 isPlaying = model.isPlaying,
+                playbackSpeed = model.playbackSpeed,
                 frameMs = if (hasWordTiming) WORD_SWEEP_FRAME_MS else 200L,
             )
 
@@ -181,6 +182,7 @@ fun LockscreenLyricsView(
     val currentPosition = rememberLyricPositionMs(
         positionMs = model.positionMs,
         isPlaying = model.isPlaying,
+        playbackSpeed = model.playbackSpeed,
         frameMs = if (hasWordTiming) WORD_SWEEP_FRAME_MS else 100L,
     )
 
@@ -238,15 +240,18 @@ fun LockscreenLyricsView(
 private fun rememberLyricPositionMs(
     positionMs: Long,
     isPlaying: Boolean,
+    playbackSpeed: Float,
     frameMs: Long,
 ): Long {
     var currentPosition by remember { mutableLongStateOf(positionMs) }
-    LaunchedEffect(positionMs, isPlaying, frameMs) {
+    LaunchedEffect(positionMs, isPlaying, playbackSpeed, frameMs) {
         if (isPlaying) {
             val baseRealtime = android.os.SystemClock.elapsedRealtime()
             val basePos = positionMs
+            val speed = if (playbackSpeed == 0f) 1f else playbackSpeed
             while (isActive) {
-                currentPosition = basePos + (android.os.SystemClock.elapsedRealtime() - baseRealtime)
+                val elapsed = android.os.SystemClock.elapsedRealtime() - baseRealtime
+                currentPosition = basePos + (elapsed * speed).toLong()
                 delay(frameMs)
             }
         } else {

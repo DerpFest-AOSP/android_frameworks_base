@@ -131,6 +131,7 @@ fun MediaControlPopup(
                 MediaProgressSection(
                     positionMs = model.positionMs,
                     durationMs = model.durationMs,
+                    playbackSpeed = model.playbackSpeed,
                     isPlaying = model.isPlaying,
                     canBeScrubbed = model.canBeScrubbed,
                     onSeekTo = model.seekTo,
@@ -195,6 +196,7 @@ private fun MediaArtwork(model: MediaControlChipModel) {
 private fun MediaProgressSection(
     positionMs: Long,
     durationMs: Long,
+    playbackSpeed: Float,
     isPlaying: Boolean,
     canBeScrubbed: Boolean,
     onSeekTo: ((Long) -> Unit)?,
@@ -204,7 +206,7 @@ private fun MediaProgressSection(
     var displayedPositionMs by remember { mutableStateOf(positionMs.coerceIn(0L, durationMs)) }
     val currentSeekAction by rememberUpdatedState(onSeekTo)
 
-    LaunchedEffect(positionMs, durationMs, isPlaying, isScrubbing) {
+    LaunchedEffect(positionMs, durationMs, playbackSpeed, isPlaying, isScrubbing) {
         if (isScrubbing) {
             return@LaunchedEffect
         }
@@ -217,12 +219,14 @@ private fun MediaProgressSection(
 
         val startWallClockMs = System.currentTimeMillis()
         val startPositionMs = displayedPositionMs
+        val speed = if (playbackSpeed == 0f) 1f else playbackSpeed
         while (!isScrubbing) {
             // About a pixel of thumb travel for a typical song; every frame recomposed the whole
             // row sixty times a second while the popup was open.
             delay(250L)
             val elapsedMs = System.currentTimeMillis() - startWallClockMs
-            displayedPositionMs = (startPositionMs + elapsedMs).coerceAtMost(durationMs)
+            displayedPositionMs =
+                (startPositionMs + (elapsedMs * speed).toLong()).coerceIn(0L, durationMs)
             if (displayedPositionMs >= durationMs) {
                 break
             }

@@ -728,6 +728,7 @@ private fun MediaController.resolvePlaybackInfo(context: Context): PlaybackInfo 
     return PlaybackInfo(
         durationMs = durationMs,
         positionMs = playbackState?.computeActualPosition(durationMs) ?: 0L,
+        playbackSpeed = playbackState?.playbackSpeed?.takeIf { it != 0f } ?: 1f,
         canSeek =
             playbackState?.actions?.and(PlaybackState.ACTION_SEEK_TO) != 0L && durationMs > 0L,
         isPlaying = playbackState?.isActivePlaybackState() == true,
@@ -800,6 +801,7 @@ private fun PlaybackState.isActivePlaybackState(): Boolean {
 private data class PlaybackInfo(
     val durationMs: Long,
     val positionMs: Long,
+    val playbackSpeed: Float,
     val canSeek: Boolean,
     val isPlaying: Boolean,
     val playOrPause: MediaAction?,
@@ -831,6 +833,7 @@ private fun MediaControlChipModel.withPlaybackInfo(playbackInfo: PlaybackInfo?):
         playOrPause = playbackInfo.playOrPause ?: playOrPause,
         durationMs = durationMs.takeIf { it > 0L } ?: playbackInfo.durationMs,
         positionMs = playbackInfo.positionMs,
+        playbackSpeed = playbackInfo.playbackSpeed,
         canBeScrubbed = canBeScrubbed || playbackInfo.canSeek,
         isPlaying = playbackInfo.isPlaying,
     )
