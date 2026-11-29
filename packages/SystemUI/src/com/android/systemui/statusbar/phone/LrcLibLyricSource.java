@@ -46,6 +46,10 @@ final class LrcLibLyricSource implements LyricSource {
     private static final int MAX_ATTEMPTS = 2;
     private static final long NEGATIVE_CACHE_TTL_MS = 12 * 60 * 60 * 1000L;
     private static final long INITIAL_RETRY_DELAY_MS = 1_500L;
+    /** A line timed only at its start sweeps at a singing pace, not across the following pause. */
+    private static final long CHARACTER_SWEEP_PER_CODE_POINT_MS = 90L;
+    private static final long CHARACTER_SWEEP_MIN_MS = 1_200L;
+    private static final long CHARACTER_SWEEP_MAX_MS = 6_000L;
 
     private static final Pattern SEPARATOR = Pattern.compile("\\s+[-–—|•]\\s+");
     private static final Pattern PARENTHETICAL = Pattern.compile(
@@ -351,9 +355,9 @@ final class LrcLibLyricSource implements LyricSource {
     }
 
     /**
-     * LRCLIB usually has line times only. Spread each line across its own window so the highlight
-     * moves through the line instead of lighting the whole line at once. Real word times, when the
-     * record has them, are left untouched.
+     * LRCLIB usually has line times only. Spread each line across a singing-paced window so the
+     * highlight moves through the line. A pause before the next line does not stretch that window.
+     * Real word times, when the record has them, are left untouched.
      */
     private LyricSource.Lyrics withCharacterTiming(LyricSource.Lyrics lyrics) {
         ArrayList<LyricSource.Cue> cues = new ArrayList<>(lyrics.getCues());
@@ -364,8 +368,13 @@ final class LrcLibLyricSource implements LyricSource {
                 rebuilt.put(cue.timestampMs, cue);
                 continue;
             }
-            long endMs = i + 1 < cues.size() && cues.get(i + 1).timestampMs > cue.timestampMs
-                    ? cues.get(i + 1).timestampMs : cue.timestampMs + 4_000L;
+            long gapEndMs = i + 1 < cues.size() && cues.get(i + 1).timestampMs > cue.timestampMs
+                    ? cues.get(i + 1).timestampMs : Long.MAX_VALUE;
+            int codePoints = cue.text.codePointCount(0, cue.text.length());
+            long sungMs = Math.min(CHARACTER_SWEEP_MAX_MS,
+                    Math.max(CHARACTER_SWEEP_MIN_MS,
+                            codePoints * CHARACTER_SWEEP_PER_CODE_POINT_MS));
+            long endMs = Math.min(gapEndMs, cue.timestampMs + sungMs);
             rebuilt.put(cue.timestampMs, new LyricSource.Cue(
                     cue.timestampMs, cue.text, cue.translatedText,
                     characterWords(cue.text, cue.timestampMs, endMs)));
