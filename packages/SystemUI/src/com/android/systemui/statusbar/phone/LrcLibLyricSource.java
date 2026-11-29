@@ -35,6 +35,7 @@ import java.util.regex.Pattern;
  */
 final class LrcLibLyricSource implements LyricSource {
     private static final String TAG = "LrcLibLyricSource";
+    private static final String GET_URL = "https://lrclib.net/api/get?";
     private static final String SEARCH_URL = "https://lrclib.net/api/search?q=";
     private static final String USER_AGENT = "DerpFest-SystemUI-Lyric/1.0";
     private static final int CONNECT_TIMEOUT_MS = 5_000;
@@ -74,16 +75,17 @@ final class LrcLibLyricSource implements LyricSource {
         if (track == null || TextUtils.isEmpty(track.title) || TextUtils.isEmpty(track.artist)) {
             return null;
         }
-        return lookup(track.artist, track.title, track.durationMs);
+        return lookup(track.artist, track.title, track.album, track.durationMs);
     }
 
-    private LyricSource.Lyrics lookup(String artist, String song, long durationMs) {
+    private LyricSource.Lyrics lookup(String artist, String song, String album, long durationMs) {
         synchronized (CACHE) {
-            return lookupLocked(artist, song, durationMs);
+            return lookupLocked(artist, song, album, durationMs);
         }
     }
 
-    private LyricSource.Lyrics lookupLocked(String artist, String song, long durationMs) {
+    private LyricSource.Lyrics lookupLocked(String artist, String song, String album,
+            long durationMs) {
         String originalKey = cacheKey("track", normalize(artist), normalize(song));
         Lookup cached = CACHE.get(originalKey);
         if (cached != null) {
@@ -99,6 +101,15 @@ final class LrcLibLyricSource implements LyricSource {
         List<String[]> candidates = searchCandidates(artist, song);
         AtomicInteger requests = new AtomicInteger();
         boolean transientFailure = false;
+        // The signature endpoint returns one recording. Search still covers titles it misses.
+        Lookup exact = fetchExact(artist, song, album, durationMs, requests);
+        if (exact != null && exact.found) {
+            CACHE.put(originalKey, exact);
+            return toLyrics(exact);
+        }
+        if (exact == null) {
+            transientFailure = true;
+        }
         for (String[] candidate : candidates) {
             if (Thread.currentThread().isInterrupted()) {
                 return null;
@@ -137,6 +148,65 @@ final class LrcLibLyricSource implements LyricSource {
             CACHE.remove(key);
         }
 
+        try {
+            Reply reply = request(SEARCH_URL + encode(artist + " " + song), requests);
+            if (reply == null) {
+                return null;
+            }
+            if (reply.status == HttpURLConnection.HTTP_NOT_FOUND || reply.body == null) {
+                return Lookup.notFound(SystemClock.elapsedRealtime());
+            }
+            Lookup match = bestMatch(new JSONArray(reply.body), artist, song, durationMs);
+            if (match != null) {
+                CACHE.put(key, match);
+                return match;
+            }
+            return Lookup.notFound(SystemClock.elapsedRealtime());
+        } catch (JSONException e) {
+            Log.w(TAG, "Unable to search LRCLIB", e);
+            return null;
+        }
+    }
+
+    /**
+     * LRCLIB's signature lookup. A miss here is not a miss for the track: search may still find it.
+     * A null return is a transport failure and must not be cached.
+     */
+    private Lookup fetchExact(String artist, String song, String album, long durationMs,
+            AtomicInteger requests) {
+        String cleanedArtist = cleanArtist(artist);
+        String cleanedTitle = cleanTitle(song, false);
+        long seconds = Math.round(durationMs / 1000.0);
+        if (seconds <= 0L || TextUtils.isEmpty(cleanedArtist) || TextUtils.isEmpty(cleanedTitle)) {
+            return Lookup.notFound(SystemClock.elapsedRealtime());
+        }
+        StringBuilder url = new StringBuilder(GET_URL);
+        url.append("artist_name=").append(encode(cleanedArtist));
+        url.append("&track_name=").append(encode(cleanedTitle));
+        url.append("&duration=").append(seconds);
+        if (!TextUtils.isEmpty(album)) {
+            url.append("&album_name=").append(encode(album.trim()));
+        }
+        try {
+            Reply reply = request(url.toString(), requests);
+            if (reply == null) {
+                return null;
+            }
+            if (reply.status != HttpURLConnection.HTTP_OK || TextUtils.isEmpty(reply.body)) {
+                return Lookup.notFound(SystemClock.elapsedRealtime());
+            }
+            JSONArray one = new JSONArray();
+            one.put(new JSONObject(reply.body));
+            Lookup match = bestMatch(one, cleanedArtist, cleanedTitle, durationMs);
+            return match != null ? match : Lookup.notFound(SystemClock.elapsedRealtime());
+        } catch (JSONException e) {
+            Log.w(TAG, "Unable to read LRCLIB signature lookup", e);
+            return null;
+        }
+    }
+
+    /** Null when the request failed and is worth trying again. 404 carries an empty body. */
+    private Reply request(String url, AtomicInteger requests) {
         int attempt = 0;
         long delayMs = INITIAL_RETRY_DELAY_MS;
         while (attempt < MAX_ATTEMPTS && !Thread.currentThread().isInterrupted()) {
@@ -146,8 +216,7 @@ final class LrcLibLyricSource implements LyricSource {
             requests.incrementAndGet();
             HttpURLConnection connection = null;
             try {
-                String query = URLEncoder.encode(artist + " " + song, StandardCharsets.UTF_8.name());
-                connection = (HttpURLConnection) new URL(SEARCH_URL + query).openConnection();
+                connection = (HttpURLConnection) new URL(url).openConnection();
                 connection.setRequestMethod("GET");
                 connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
                 connection.setReadTimeout(READ_TIMEOUT_MS);
@@ -155,16 +224,10 @@ final class LrcLibLyricSource implements LyricSource {
                 connection.setRequestProperty("User-Agent", USER_AGENT);
                 int status = connection.getResponseCode();
                 if (status == HttpURLConnection.HTTP_OK) {
-                    Lookup match = bestMatch(new JSONArray(readResponse(connection.getInputStream())),
-                            artist, song, durationMs);
-                    if (match != null) {
-                        CACHE.put(key, match);
-                        return match;
-                    }
-                    return Lookup.notFound(SystemClock.elapsedRealtime());
+                    return new Reply(status, readResponse(connection.getInputStream()));
                 }
                 if (status == HttpURLConnection.HTTP_NOT_FOUND) {
-                    return Lookup.notFound(SystemClock.elapsedRealtime());
+                    return new Reply(status, null);
                 }
                 if (status == 429) {
                     int retryAfter = parseRetryAfter(connection.getHeaderField("Retry-After"));
@@ -187,8 +250,8 @@ final class LrcLibLyricSource implements LyricSource {
                     continue;
                 }
                 return null;
-            } catch (IOException | JSONException e) {
-                Log.w(TAG, "Unable to search LRCLIB", e);
+            } catch (IOException e) {
+                Log.w(TAG, "Unable to reach LRCLIB", e);
                 attempt++;
                 if (!sleep(delayMs)) {
                     return null;
@@ -201,6 +264,14 @@ final class LrcLibLyricSource implements LyricSource {
             }
         }
         return null;
+    }
+
+    private static String encode(String value) {
+        try {
+            return URLEncoder.encode(value == null ? "" : value, StandardCharsets.UTF_8.name());
+        } catch (IOException e) {
+            return "";
+        }
     }
 
     private Lookup bestMatch(JSONArray results, String artist, String song, long durationMs)
@@ -635,6 +706,16 @@ final class LrcLibLyricSource implements LyricSource {
             }
         }
         return response.toString();
+    }
+
+    private static final class Reply {
+        final int status;
+        final String body;
+
+        Reply(int status, String body) {
+            this.status = status;
+            this.body = body;
+        }
     }
 
     private static final class Lookup {
