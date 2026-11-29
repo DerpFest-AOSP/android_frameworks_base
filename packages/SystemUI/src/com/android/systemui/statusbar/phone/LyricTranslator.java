@@ -555,6 +555,7 @@ final class LyricTranslator {
                     + "&tl=" + urlEncode(targetLanguage)
                     + "&dt=t&q=" + urlEncode(payload.toString());
             connection = (HttpURLConnection) new URL(ONLINE_TRANSLATE_URL).openConnection();
+            connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(ONLINE_CONNECT_TIMEOUT_MS);
             connection.setReadTimeout(ONLINE_READ_TIMEOUT_MS);
             connection.setRequestMethod("POST");
