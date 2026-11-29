@@ -531,30 +531,45 @@ public abstract class LyricViewController implements DarkIconDispatcher.DarkRece
                 }
             }
             if (lyrics != null && translateLyrics && !Thread.currentThread().isInterrupted()) {
+                postFetchedLyrics(fetchGeneration, requestedController, trackKey, lyrics, false);
                 lyrics = LyricTranslator.apply(
                         mContext, userId, lyrics, translationTarget, translationWifiOnly);
             }
             if (Thread.currentThread().isInterrupted()) {
                 return;
             }
-            final LyricSource.Lyrics fetchedLyrics = lyrics;
-            mHandler.post(() -> {
-                if (fetchGeneration != mFetchGeneration
-                        || requestedController != mCurrentMediaController
-                        || !TextUtils.equals(trackKey, mCurrentTrackKey)) {
-                    return;
-                }
+            postFetchedLyrics(fetchGeneration, requestedController, trackKey, lyrics, true);
+        });
+    }
+
+    /**
+     * Shows {@code lyrics} when this fetch is still the active one. {@code finished} is false for
+     * the original lines posted before translation, so a newer track can still cancel that work.
+     */
+    private void postFetchedLyrics(long fetchGeneration, MediaController controller,
+            String trackKey, LyricSource.Lyrics lyrics, boolean finished) {
+        mHandler.post(() -> {
+            if (fetchGeneration != mFetchGeneration
+                    || controller != mCurrentMediaController
+                    || !TextUtils.equals(trackKey, mCurrentTrackKey)) {
+                return;
+            }
+            if (finished) {
                 mPendingFetch = null;
-                mCurrentLyrics = fetchedLyrics;
-                if (mCurrentLyrics == null) {
+            }
+            if (lyrics == null) {
+                if (finished) {
                     scheduleFetchRetry(trackKey);
-                    return;
                 }
+                return;
+            }
+            mCurrentLyrics = lyrics;
+            if (finished) {
                 mRetryTrackKey = null;
                 mFetchRetryCount = 0;
-                setIconForAllHolders(resolveSessionIcon(requestedController));
-                updateDisplayedLyric();
-            });
+            }
+            setIconForAllHolders(resolveSessionIcon(controller));
+            updateDisplayedLyric();
         });
     }
 

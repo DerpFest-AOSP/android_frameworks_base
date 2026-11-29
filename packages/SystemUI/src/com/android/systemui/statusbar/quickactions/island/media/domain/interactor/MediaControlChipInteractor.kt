@@ -346,15 +346,17 @@ constructor(
                                             track.artist,
                                             track.album,
                                             track.durationMs,
-                                        )
+                                        ) { preview ->
+                                            if (generation == lyricsFetchGeneration.get()) {
+                                                publishLyrics(preview)
+                                            }
+                                        }
                                     }
                                 if (generation != lyricsFetchGeneration.get()) {
                                     return@launch
                                 }
                                 if (result != null) {
-                                    currentLyrics.value = result.plainLyrics
-                                    currentSyncedLyrics.value = result.syncedLyrics
-                                    currentTimedLyrics.value = result.toTimedLines()
+                                    publishLyrics(result)
                                     return@launch
                                 }
                                 if (!clearedStale) {
@@ -372,6 +374,12 @@ constructor(
                         }
                 }
         }
+    }
+
+    private fun publishLyrics(result: StatusBarLyricFetcher.Result) {
+        currentLyrics.value = result.plainLyrics
+        currentSyncedLyrics.value = result.syncedLyrics
+        currentTimedLyrics.value = result.toTimedLines()
     }
 
     private fun clearFetchedLyrics() {

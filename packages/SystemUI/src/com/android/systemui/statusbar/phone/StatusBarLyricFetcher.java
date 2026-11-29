@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 
 /**
  * Resolves a track to line lyrics using the same sources and preference order as the status-bar
@@ -82,6 +83,25 @@ public final class StatusBarLyricFetcher {
             @Nullable String artist,
             @Nullable String album,
             long durationMs) {
+        return fetch(context, userId, packageName, mediaId, title, artist, album, durationMs,
+                null);
+    }
+
+    /**
+     * Same as {@link #fetch}, but {@code preview} receives the lines before translation so the
+     * caller can show them while the translation is still running.
+     */
+    @Nullable
+    public static Result fetch(
+            Context context,
+            int userId,
+            @Nullable String packageName,
+            @Nullable String mediaId,
+            @Nullable String title,
+            @Nullable String artist,
+            @Nullable String album,
+            long durationMs,
+            @Nullable Consumer<Result> preview) {
         if (context == null || TextUtils.isEmpty(title)) {
             return null;
         }
@@ -124,6 +144,12 @@ public final class StatusBarLyricFetcher {
             }
             if (lyrics != null && showTranslation(context, userId)
                     && !Thread.currentThread().isInterrupted()) {
+                if (preview != null) {
+                    Result early = toResult(lyrics);
+                    if (early != null) {
+                        preview.accept(early);
+                    }
+                }
                 lyrics = LyricTranslator.apply(
                         context, userId, lyrics, translationTarget(context, userId),
                         translationWifiOnly(context, userId));
