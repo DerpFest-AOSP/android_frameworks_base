@@ -25,6 +25,7 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import java.lang.ref.WeakReference
 
@@ -33,6 +34,8 @@ class PulseAudioDataProcessor(private val context: Context) {
     companion object {
         private const val TAG = "PulseAudioProcessor"
         private const val INVALID_SESSION = Int.MIN_VALUE
+        private const val CAPTURE_STALE_MS = 800L
+        private const val SILENCE_THRESHOLD = 4
     }
 
     private var visualizer: Visualizer? = null
@@ -41,7 +44,28 @@ class PulseAudioDataProcessor(private val context: Context) {
 
     @Volatile
     private var isProcessing = false
+    @Volatile
     private var attachedSessionId: Int = INVALID_SESSION
+    @Volatile
+    private var lastFftUptime = 0L
+    @Volatile
+    private var lastLinkUptime = 0L
+
+    private val captureWatch: Runnable = Runnable {
+        if (!isProcessing) return@Runnable
+        val playing = preferredAudioSessionId()
+        val now = SystemClock.uptimeMillis()
+        val framesStale = now - lastFftUptime > CAPTURE_STALE_MS &&
+            now - lastLinkUptime > CAPTURE_STALE_MS
+        when {
+            // Session 0 still delivers frames while an app plays on its own session.
+            // Those frames are silence, so keep following the playing session.
+            playing > 0 && playing != attachedSessionId -> moveVisualizer(playing)
+            attachedSessionId != 0 && framesStale ->
+                moveVisualizer(if (playing > 0) playing else attachedSessionId)
+        }
+        if (isProcessing) handler.postDelayed(captureWatch, CAPTURE_STALE_MS)
+    }
 
     private val pulseData = PulseFFTData()
     private var lastUpdateTime = 0L
@@ -72,12 +96,15 @@ class PulseAudioDataProcessor(private val context: Context) {
 
         if (visualizer != null) {
             isProcessing = true
+            handler.removeCallbacks(captureWatch)
+            handler.postDelayed(captureWatch, CAPTURE_STALE_MS)
         } else {
             unregisterPlaybackCallback()
         }
     }
 
     fun stopCapture() {
+        handler.removeCallbacks(captureWatch)
         unregisterPlaybackCallback()
 
         if (!isProcessing && visualizer == null) {
@@ -144,6 +171,20 @@ class PulseAudioDataProcessor(private val context: Context) {
         }
         if (visualizer == null) {
             isProcessing = false
+            handler.removeCallbacks(captureWatch)
+        }
+    }
+
+    private fun moveVisualizer(session: Int) {
+        if (!isProcessing) return
+        releaseVisualizer()
+        attachedSessionId = INVALID_SESSION
+        if (!attachVisualizer(session) && session != 0) {
+            attachVisualizer(0)
+        }
+        if (visualizer == null) {
+            isProcessing = false
+            handler.removeCallbacks(captureWatch)
         }
     }
 
@@ -179,6 +220,7 @@ class PulseAudioDataProcessor(private val context: Context) {
         if (configs.isEmpty()) return 0
 
         val targetPkg = activeLocalPlayingMediaPackage()
+        var inactivePackageSession = 0
 
         if (targetPkg != null) {
             for (c in configs) {
@@ -187,22 +229,24 @@ class PulseAudioDataProcessor(private val context: Context) {
                 val uid = c.clientUid
                 if (uid <= 0) continue
                 val pkgs = context.packageManager.getPackagesForUid(uid)
-                if (pkgs != null && pkgs.any { it == targetPkg }) {
-                    return sid
-                }
+                if (pkgs == null || pkgs.none { it == targetPkg }) continue
+                if (c.isActive) return sid
+                if (inactivePackageSession == 0) inactivePackageSession = sid
             }
         }
 
         for (c in configs) {
+            if (!c.isActive) continue
             val sid = c.sessionId
             if (sid > 0 && isLikelyMusicPlayback(c.audioAttributes)) return sid
         }
 
         for (c in configs) {
+            if (!c.isActive) continue
             val sid = c.sessionId
             if (sid > 0) return sid
         }
-        return 0
+        return inactivePackageSession
     }
 
     private fun activeLocalPlayingMediaPackage(): String? {
@@ -273,6 +317,11 @@ class PulseAudioDataProcessor(private val context: Context) {
                             samplingRate: Int
                         ) {
                             if (fft != null && fft.isNotEmpty()) {
+                                // A silent mix still delivers frames. Only a real session,
+                                // or energy on the mix, keeps the capture marked healthy.
+                                if (attachedSessionId != 0 || fftHasEnergy(fft)) {
+                                    lastFftUptime = SystemClock.uptimeMillis()
+                                }
                                 updateThrottle()
                                 processFFTData(fft)
                             }
@@ -286,11 +335,24 @@ class PulseAudioDataProcessor(private val context: Context) {
             }
             visualizer = v
             attachedSessionId = sessionId
+            val now = SystemClock.uptimeMillis()
+            lastLinkUptime = now
+            lastFftUptime = now
             true
         } catch (e: Exception) {
             Log.w(TAG, "Visualizer attach failed session=$sessionId", e)
             false
         }
+    }
+
+    private fun fftHasEnergy(fft: ByteArray): Boolean {
+        var i = 2
+        while (i < fft.size) {
+            val sample = fft[i].toInt()
+            if (sample > SILENCE_THRESHOLD || sample < -SILENCE_THRESHOLD) return true
+            i++
+        }
+        return false
     }
 
     private fun processFFTData(fftBytes: ByteArray) {
