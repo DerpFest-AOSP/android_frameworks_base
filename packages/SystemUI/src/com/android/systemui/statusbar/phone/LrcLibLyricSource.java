@@ -53,10 +53,9 @@ final class LrcLibLyricSource implements LyricSource {
                     + "|version|edit|acoustic|single|studio|mono|stereo|re-recorded|lyric|mv"
                     + "|hd|hq|audio|visualizer|official)[^\\)\\]]*)[\\]\\)]");
     private static final Pattern META_TERMS = Pattern.compile(
-            "(?i)\\s*\\b(official\\s+video|official\\s+audio|lyric\\s+video"
-                    + "|official\\s+music\\s+video|music\\s+video|lyric\\s+card|lyric|lyrics"
-                    + "|video|mv|hd|hq|audio|visualizer|uncensored|clean\\s+version"
-                    + "|extended\\s+mix)\\b");
+            "(?i)\\s*\\b(official\\s+music\\s+video|official\\s+video|official\\s+audio"
+                    + "|lyric\\s+video|music\\s+video|lyric\\s+card|lyrics|lyric|visualizer"
+                    + "|uncensored|clean\\s+version|extended\\s+mix)\\b");
     private static final Pattern TRAILING_FEAT = Pattern.compile(
             "(?i)\\s+\\b(feat\\.?|featuring|ft\\.?|with)\\b.*");
     private static final Pattern ARTIST_SPLIT = Pattern.compile(
