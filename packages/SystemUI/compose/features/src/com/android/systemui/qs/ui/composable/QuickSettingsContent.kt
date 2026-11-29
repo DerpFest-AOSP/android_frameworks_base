@@ -68,6 +68,8 @@ fun ContentScope.QuickSettingsContent(
                             .filterNotNull()
                             .collect { isBrightnessSliderInteractable = it >= .5f }
                     }
+                    // Shared with QQS. Empty above and below once volume is hidden.
+                    val brightnessMargin = dimensionResource(R.dimen.qs_brightness_margin_top)
                     Element(modifier = Modifier, key = Elements.BrightnessSlider) {
                         BrightnessSliderContainer(
                             viewModel.brightnessSliderViewModel,
@@ -77,10 +79,9 @@ fun ContentScope.QuickSettingsContent(
                                     ContainerColors.defaultContainerColor,
                                 ),
                             modifier =
-                                Modifier.padding(
-                                        vertical =
-                                            dimensionResource(id = R.dimen.qs_brightness_margin_top)
-                                    )
+                                Modifier.thenIf(viewModel.isVolumeSliderVisible) {
+                                        Modifier.padding(vertical = brightnessMargin)
+                                    }
                                     .thenIf(!isBrightnessSliderInteractable) {
                                         Modifier.gesturesDisabled()
                                     },

@@ -746,6 +746,8 @@ constructor(
                 val BrightnessSlider =
                     @Composable {
                         if (viewModel.isBrightnessSliderVisibleInQqs) {
+                            val brightnessMargin =
+                                dimensionResource(R.dimen.qs_brightness_margin_top)
                             Element(Elements.BrightnessSlider, Modifier) {
                                 AlwaysDarkMode {
                                     BrightnessSliderContainer(
@@ -758,12 +760,9 @@ constructor(
                                             ),
                                         modifier =
                                             Modifier.fillMaxWidth()
-                                                .padding(
-                                                    vertical =
-                                                        dimensionResource(
-                                                            id = R.dimen.qs_brightness_margin_top
-                                                        )
-                                                ),
+                                                .thenIf(viewModel.isVolumeSliderVisible) {
+                                                    Modifier.padding(vertical = brightnessMargin)
+                                                },
                                     )
                                 }
                             }
@@ -899,6 +898,8 @@ constructor(
                         } else {
                         val BrightnessSlider =
                             @Composable {
+                                val brightnessMargin =
+                                    dimensionResource(R.dimen.qs_brightness_margin_top)
                                 Element(Elements.BrightnessSlider, Modifier) {
                                     Box(
                                         Modifier.systemGestureExclusionInShade(
@@ -927,14 +928,11 @@ constructor(
                                                     ),
                                                 modifier =
                                                     Modifier.fillMaxWidth()
-                                                        .padding(
-                                                            vertical =
-                                                                dimensionResource(
-                                                                    id =
-                                                                        R.dimen
-                                                                            .qs_brightness_margin_top
-                                                                )
-                                                        ),
+                                                        .thenIf(viewModel.isVolumeSliderVisible) {
+                                                            Modifier.padding(
+                                                                vertical = brightnessMargin
+                                                            )
+                                                        },
                                             )
                                         }
                                     }

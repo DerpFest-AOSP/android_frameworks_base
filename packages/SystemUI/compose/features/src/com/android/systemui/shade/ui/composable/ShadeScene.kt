@@ -459,6 +459,9 @@ private fun ContentScope.SingleShade(
                             viewModel.isQsEnabled &&
                                 qsContainerViewModel.isBrightnessSliderVisibleInQqs
                         ) {
+                            // Same condition as expanded QS so Always brightness keeps one inset.
+                            val brightnessMargin =
+                                dimensionResource(R.dimen.qs_brightness_margin_top)
                             Element(
                                 key = QuickSettings.Elements.BrightnessSlider,
                                 modifier = Modifier,
@@ -472,12 +475,9 @@ private fun ContentScope.SingleShade(
                                         ),
                                     modifier =
                                         Modifier.fillMaxWidth()
-                                            .padding(
-                                                vertical =
-                                                    dimensionResource(
-                                                        id = R.dimen.qs_brightness_margin_top
-                                                    )
-                                            ),
+                                            .thenIf(qsContainerViewModel.isVolumeSliderVisible) {
+                                                Modifier.padding(vertical = brightnessMargin)
+                                            },
                                 )
                             }
                         }
