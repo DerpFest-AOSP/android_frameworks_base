@@ -382,6 +382,14 @@ final class LyricTranslator {
                     return "th";
                 case DEVANAGARI:
                     return "hi";
+                case BENGALI:
+                    return "bn";
+                case TAMIL:
+                    return "ta";
+                case TELUGU:
+                    return "te";
+                case GURMUKHI:
+                    return "pa";
                 case HEBREW:
                     return "he";
                 case GREEK:
