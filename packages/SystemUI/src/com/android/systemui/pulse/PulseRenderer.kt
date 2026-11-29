@@ -2,6 +2,7 @@
  * Copyright (C) 2025 The AxionAOSP Project
  *           (C) 2025 crDroid Android Project
  *           (C) 2024-2026 Lunaris AOSP
+ *           (C) 2025-2026 DerpFest AOSP
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -76,7 +77,9 @@ class PulseRenderer(
             "matrix" -> style !is MatrixStyleRenderer
             "particle" -> style !is ParticleStyleRenderer
             "waveform" -> style !is WaveformStyleRenderer
-            "dotwave" -> style !is DotWaveStyleRenderer
+            "center" -> style !is CenteredStyleRenderer
+            "stacked" -> style !is StackedStyleRenderer
+            "ring" -> style !is RingStyleRenderer
             else -> false
         }
 
@@ -101,7 +104,9 @@ class PulseRenderer(
             "matrix" -> MatrixStyleRenderer(settingsRepo)
             "particle" -> ParticleStyleRenderer(settingsRepo)
             "waveform" -> WaveformStyleRenderer(settingsRepo)
-            "dotwave" -> DotWaveStyleRenderer(settingsRepo)
+            "center" -> CenteredStyleRenderer(settingsRepo)
+            "stacked" -> StackedStyleRenderer(settingsRepo)
+            "ring" -> RingStyleRenderer(settingsRepo)
             else -> SolidLineStyleRenderer(settingsRepo)
         }
     }

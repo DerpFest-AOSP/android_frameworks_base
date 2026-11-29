@@ -2,6 +2,7 @@
  * Copyright (C) 2025 The AxionAOSP Project
  *           (C) 2025 crDroid Android Project
  *           (C) 2025-2026 Lunaris AOSP
+ *           (C) 2025-2026 DerpFest AOSP
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -140,12 +141,14 @@ class PulseSettingsRepository(private val context: Context) {
 
     fun getStyleMode(): String {
         // Valid values: "solid", "fading", "neon", "retro", "minimal",
-        //               "sparkle", "matrix", "particle", "waveform"
+        //               "sparkle", "matrix", "particle", "waveform",
+        //               "center", "stacked", "ring"
         if (cachedRenderer == null) {
             val raw = getSecureStringSetting(PULSE_RENDERER, DEFAULT_RENDERER)
             cachedRenderer = when (raw) {
                 "solid", "fading", "neon", "retro", "minimal",
-                "sparkle", "matrix", "particle", "waveform", "dotwave" -> raw
+                "sparkle", "matrix", "particle", "waveform",
+                "center", "stacked", "ring" -> raw
                 else -> DEFAULT_RENDERER
             }
         }
