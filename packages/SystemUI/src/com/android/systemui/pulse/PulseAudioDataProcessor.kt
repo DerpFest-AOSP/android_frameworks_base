@@ -58,10 +58,11 @@ class PulseAudioDataProcessor(private val context: Context) {
         val framesStale = now - lastFftUptime > CAPTURE_STALE_MS &&
             now - lastLinkUptime > CAPTURE_STALE_MS
         when {
-            // Session 0 still delivers frames while an app plays on its own session.
-            // Those frames are silence, so keep following the playing session.
-            playing > 0 && playing != attachedSessionId -> moveVisualizer(playing)
-            attachedSessionId != 0 && framesStale ->
+            // A healthy session keeps its visualizer. Replacing it on every
+            // playback update releases the effect, and the bars disappear.
+            visualizer == null && playing > 0 -> moveVisualizer(playing)
+            attachedSessionId == 0 && playing > 0 && framesStale -> moveVisualizer(playing)
+            attachedSessionId > 0 && framesStale ->
                 moveVisualizer(if (playing > 0) playing else attachedSessionId)
         }
         if (isProcessing) handler.postDelayed(captureWatch, CAPTURE_STALE_MS)
@@ -160,31 +161,24 @@ class PulseAudioDataProcessor(private val context: Context) {
     private fun maybeRetargetVisualizer(configs: MutableList<AudioPlaybackConfiguration>) {
         if (!isProcessing) return
         val want = pickSessionIdFromConfigs(configs)
-        val target = if (want > 0) want else 0
-        if (target == attachedSessionId) return
-
-        releaseVisualizer()
-        attachedSessionId = INVALID_SESSION
-
-        if (!attachVisualizer(target) && target != 0) {
-            attachVisualizer(0)
-        }
-        if (visualizer == null) {
-            isProcessing = false
-            handler.removeCallbacks(captureWatch)
-        }
+        if (want <= 0 || want == attachedSessionId) return
+        val now = SystemClock.uptimeMillis()
+        val healthy = attachedSessionId > 0 && now - lastFftUptime <= CAPTURE_STALE_MS
+        if (healthy) return
+        moveVisualizer(want)
     }
 
     private fun moveVisualizer(session: Int) {
-        if (!isProcessing) return
+        if (!isProcessing || (visualizer != null && attachedSessionId == session)) return
+        val previous = attachedSessionId
         releaseVisualizer()
         attachedSessionId = INVALID_SESSION
-        if (!attachVisualizer(session) && session != 0) {
-            attachVisualizer(0)
-        }
-        if (visualizer == null) {
-            isProcessing = false
-            handler.removeCallbacks(captureWatch)
+        val attached = attachVisualizer(session) ||
+            (session != 0 && attachVisualizer(0)) ||
+            (previous > 0 && previous != session && attachVisualizer(previous))
+        if (!attached) {
+            // Leave capture running. The watch tries again instead of going dark.
+            attachedSessionId = INVALID_SESSION
         }
     }
 
