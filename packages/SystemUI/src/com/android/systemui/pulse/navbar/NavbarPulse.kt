@@ -36,6 +36,7 @@ import com.android.internal.statusbar.LetterboxDetails
 import com.android.internal.view.AppearanceRegion
 import com.android.systemui.CoreStartable
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.res.R
 import com.android.systemui.pulse.PulseData
 import com.android.systemui.pulse.PulseRenderer
 import com.android.systemui.pulse.PulseSettingsRepository
@@ -251,6 +252,13 @@ class NavbarPulse @Inject constructor(
         return (dp * windows.resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
     }
 
+    /** Clears the gesture handle. Gravity.BOTTOM treats y as distance from the bottom. */
+    private fun barWindowLift(): Int {
+        val windows = windowContext ?: return 0
+        val nav = windows.resources.getDimensionPixelSize(R.dimen.navigation_bar_height)
+        return nav / 2
+    }
+
     private fun isAudible(configs: List<AudioPlaybackConfiguration>?): Boolean {
         if (configs == null) return false
         for (config in configs) {
@@ -292,6 +300,7 @@ class NavbarPulse @Inject constructor(
         val windows = windowContext ?: return false
         val wm = windowManager ?: return false
         val height = barWindowHeight()
+        val lift = barWindowLift()
         if (view == null) {
             val lp = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -304,6 +313,7 @@ class NavbarPulse @Inject constructor(
                 PixelFormat.TRANSLUCENT,
             ).apply {
                 gravity = Gravity.BOTTOM
+                y = lift
                 fitInsetsTypes = 0
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -323,8 +333,9 @@ class NavbarPulse @Inject constructor(
         }
         val overlay = view
         val lp = overlay?.layoutParams as? WindowManager.LayoutParams
-        if (overlay != null && lp != null && lp.height != height) {
+        if (overlay != null && lp != null && (lp.height != height || lp.y != lift)) {
             lp.height = height
+            lp.y = lift
             try {
                 wm.updateViewLayout(overlay, lp)
             } catch (e: RuntimeException) {
@@ -507,8 +518,8 @@ class NavbarPulse @Inject constructor(
             if (count == 0) continue
             val tilt = 1f + 1.5f * i / n
             val norm = sqrt(min(1.0, (sum / count) * tilt / 140.0)).toFloat()
-            // Lift the noise floor off without snapping the band to zero.
-            out[i] = (norm - 0.05f).coerceAtLeast(0f)
+            // Drop the noise floor, then stretch the rest back to full height.
+            out[i] = ((norm - 0.05f).coerceAtLeast(0f) / 0.95f).coerceAtMost(1f)
         }
     }
 
