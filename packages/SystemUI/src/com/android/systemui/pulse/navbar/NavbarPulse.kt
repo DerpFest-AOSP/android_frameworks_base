@@ -245,18 +245,16 @@ class NavbarPulse @Inject constructor(
         host?.setNavbarWantsAudio(show && mixCaptureFailed)
     }
 
-    /** 100% is the 48dp strip the navbar visualizer was tuned for. */
+    /** 100% is the 48dp of visualizer above the gesture area. */
     private fun barWindowHeight(): Int {
         val windows = windowContext ?: return 0
         val dp = (48f * settings.getHeightMultiplier()).coerceIn(24f, 120f)
         return (dp * windows.resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
     }
 
-    /** Clears the gesture handle. Gravity.BOTTOM treats y as distance from the bottom. */
-    private fun barWindowLift(): Int {
+    private fun navigationBarHeight(): Int {
         val windows = windowContext ?: return 0
-        val nav = windows.resources.getDimensionPixelSize(R.dimen.navigation_bar_height)
-        return nav / 2
+        return windows.resources.getDimensionPixelSize(R.dimen.navigation_bar_height)
     }
 
     private fun isAudible(configs: List<AudioPlaybackConfiguration>?): Boolean {
@@ -299,8 +297,9 @@ class NavbarPulse @Inject constructor(
     private fun showWindow(): Boolean {
         val windows = windowContext ?: return false
         val wm = windowManager ?: return false
-        val height = barWindowHeight()
-        val lift = barWindowLift()
+        // Cover the gesture area as well as the strip above it. A y offset leaves a
+        // blank band under the handle, and a short window never clears the gesture area.
+        val height = barWindowHeight() + navigationBarHeight()
         if (view == null) {
             val lp = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -313,7 +312,7 @@ class NavbarPulse @Inject constructor(
                 PixelFormat.TRANSLUCENT,
             ).apply {
                 gravity = Gravity.BOTTOM
-                y = lift
+                y = 0
                 fitInsetsTypes = 0
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -333,9 +332,9 @@ class NavbarPulse @Inject constructor(
         }
         val overlay = view
         val lp = overlay?.layoutParams as? WindowManager.LayoutParams
-        if (overlay != null && lp != null && (lp.height != height || lp.y != lift)) {
+        if (overlay != null && lp != null && (lp.height != height || lp.y != 0)) {
             lp.height = height
-            lp.y = lift
+            lp.y = 0
             try {
                 wm.updateViewLayout(overlay, lp)
             } catch (e: RuntimeException) {
