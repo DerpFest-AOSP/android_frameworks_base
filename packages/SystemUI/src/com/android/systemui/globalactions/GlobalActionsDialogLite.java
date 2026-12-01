@@ -710,7 +710,14 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         dialog.getWindow().addFlags(FLAG_ALT_FOCUSABLE_IM);
 
         mUserTracker.addCallback(mOnUserSwitched, mBackgroundExecutor);
-        mDelegate.show(expandable);
+        // The source view animation draws the opaque QS power button above the dialog while the
+        // dialog window is being expanded. This is visible as a second, non-blurred power button
+        // when the standalone power menu uses window blur. Let the dialog run its own enter
+        // animation in that case so the blurred surface is visible from the first frame.
+        final boolean useBlurredPowerMenu = isVolumeAndPowerBlurEnabled()
+                && mTranslucentPowerMenu
+                && dialog.getBlurInteractor().isBlurCurrentlySupported().getValue();
+        mDelegate.show(useBlurredPowerMenu ? null : expandable);
         mWindowManagerFuncs.onGlobalActionsShown();
 
         rescheduleBurnInTimeout(mGlobalActionDialogTimeout);
