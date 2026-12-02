@@ -23,4 +23,8 @@
     <!-- PURE_COLOR theming -->
     <color name="pure_color_accent">#475d92</color>
     <color name="pure_color_tertiary">#725572</color>
+
+    <!-- UI Style theming -->
+    <color name="uistyle_color_light">#FAF8FE</color>
+    <color name="uistyle_color_dark">#0D0E12</color>
 </resources>

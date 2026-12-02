@@ -93,6 +93,7 @@ import com.android.systemui.monet.DynamicColors;
 import com.android.systemui.monet.PureColorPaletteSpec;
 import com.android.systemui.theme.shishufied.PureColorSettingsReader;
 import com.android.systemui.theme.shishufied.PureColorSpecResolver;
+import com.android.systemui.theme.shishufied.UIStyleSpecResolver;
 import com.android.systemui.settings.UserTracker;
 import com.android.systemui.statusbar.policy.DeviceProvisionedController;
 import com.android.systemui.statusbar.policy.DeviceProvisionedController.DeviceProvisionedListener;
@@ -185,6 +186,7 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
     private PureColorPaletteSpec mPureColorPaletteSpec;
     private PureColorSpecResolver mPureColorSpecResolver;
     private FabricatedOverlay mShishufiedColorsOverlay;
+    private boolean mUIStyleSurfaces;
     // If wallpaper color event will be accepted and change the UI colors.
     private boolean mAcceptColorEvents = true;
     // If non-null (per user), colors that were sent to the framework, and processing was deferred
@@ -834,12 +836,27 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
         mPureColorPaletteSpec = mThemeStyle == ThemeStyle.PURE_COLOR
                 ? mPureColorSpecResolver.resolve(mContext.getResources(), color)
                 : null;
-        mDarkColorScheme = new ColorScheme(color, true /* isDark */, mThemeStyle, mContrast,
-                luminanceFactor, chromaFactor, wholePalette, tintBg, bgColor,
-                mPureColorPaletteSpec);
-        mLightColorScheme = new ColorScheme(color, false /* isDark */, mThemeStyle, mContrast,
-                luminanceFactor, chromaFactor, wholePalette, tintBg, bgColor,
-                mPureColorPaletteSpec);
+        PureColorPaletteSpec definedDarkSpec = mPureColorPaletteSpec == null ? null
+                : UIStyleSpecResolver.INSTANCE.injectNeutralSeed(
+                        mContext.getResources(), mPureColorPaletteSpec, true);
+        PureColorPaletteSpec definedLightSpec = mPureColorPaletteSpec == null ? null
+                : UIStyleSpecResolver.INSTANCE.injectNeutralSeed(
+                        mContext.getResources(), mPureColorPaletteSpec, false);
+        int uiStyleContrastLevel = mContext.getResources().getInteger(
+                com.android.internal.R.integer.uistyle_contrast_level);
+        double pureColorContrast = uiStyleContrastLevel == 0 || mPureColorPaletteSpec == null
+                ? mContrast
+                : (uiStyleContrastLevel - 3) * 0.5;
+        mUIStyleSurfaces = (definedDarkSpec != null
+                && definedDarkSpec.pureColorNeutralAnchorArgb != 0)
+                || (definedLightSpec != null
+                && definedLightSpec.pureColorNeutralAnchorArgb != 0);
+        mDarkColorScheme = new ColorScheme(color, true /* isDark */, mThemeStyle,
+                pureColorContrast, luminanceFactor, chromaFactor, wholePalette, tintBg, bgColor,
+                definedDarkSpec);
+        mLightColorScheme = new ColorScheme(color, false /* isDark */, mThemeStyle,
+                pureColorContrast, luminanceFactor, chromaFactor, wholePalette, tintBg, bgColor,
+                definedLightSpec);
         mColorScheme = isNightMode() ? mDarkColorScheme : mLightColorScheme;
 
         mAccentOverlay = newFabricatedOverlay("accent");
@@ -865,9 +882,10 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
         if (mThemeStyle == ThemeStyle.PURE_COLOR) {
             mShishufiedColorsOverlay = newFabricatedOverlay("shishufied_colors");
             assignColorsToOverlay(mShishufiedColorsOverlay,
-                    DynamicColors.getPureColorPinnedRolesMapped());
+                    DynamicColors.getPureColorPinnedRolesMapped(mUIStyleSurfaces));
         } else {
             mShishufiedColorsOverlay = null;
+            mUIStyleSurfaces = false;
         }
     }
 

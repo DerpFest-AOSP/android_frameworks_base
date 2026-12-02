@@ -26,4 +26,10 @@
   <java-symbol type="color" name="pure_color_accent" />
   <java-symbol type="color" name="pure_color_tertiary" />
   <java-symbol type="integer" name="pure_color_tertiary_hue_delta" />
+
+  <!-- UI Style theming -->
+  <java-symbol type="color" name="uistyle_color_light" />
+  <java-symbol type="color" name="uistyle_color_dark" />
+  <java-symbol type="integer" name="uistyle_color_profile" />
+  <java-symbol type="integer" name="uistyle_contrast_level" />
 </resources>

@@ -27,4 +27,8 @@
     <bool name="pure_color_has_tertiary">false</bool>
     <bool name="pure_color_use_declared_tertiary">false</bool>
     <integer name="pure_color_tertiary_hue_delta">60</integer>
+
+    <!-- UI Style theming -->
+    <integer name="uistyle_color_profile">0</integer>
+    <integer name="uistyle_contrast_level">3</integer>
 </resources>
