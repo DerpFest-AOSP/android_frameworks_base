@@ -717,7 +717,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         final boolean useBlurredPowerMenu = isVolumeAndPowerBlurEnabled()
                 && mTranslucentPowerMenu
                 && dialog.getBlurInteractor().isBlurCurrentlySupported().getValue();
-        mDelegate.show(useBlurredPowerMenu ? null : expandable);
+        mDelegate.show(useBlurredPowerMenu ? null : expandable, useBlurredPowerMenu);
         mWindowManagerFuncs.onGlobalActionsShown();
 
         rescheduleBurnInTimeout(mGlobalActionDialogTimeout);
@@ -3058,6 +3058,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         @Nullable
         private ListPopupWindow mOverflowPopup;
         private float mInitialWindowDimAmount;
+        private boolean mUseBlurredPowerMenu;
 
         private final OnBackInvokedCallback mOnBackInvokedCallback;
 
@@ -3267,6 +3268,11 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
 
             mGlobalActionsLayout =
                     dialog.findViewById(com.android.systemui.res.R.id.global_actions_view);
+            if (mUseBlurredPowerMenu) {
+                mGlobalActionsLayout.setAlpha(0f);
+                mGlobalActionsLayout.setScaleX(0.85f);
+                mGlobalActionsLayout.setScaleY(0.85f);
+            }
             mGlobalActionsLayout.setListViewAccessibilityDelegate(new View.AccessibilityDelegate() {
                 @Override
                 public boolean dispatchPopulateAccessibilityEvent(
@@ -3431,9 +3437,14 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         }
 
         public void show(@Nullable Expandable expandable) {
+            show(expandable, false /* useBlurredPowerMenu */);
+        }
+
+        private void show(@Nullable Expandable expandable, boolean useBlurredPowerMenu) {
             if (mCurrentDialog == null) {
                 return;
             }
+            mUseBlurredPowerMenu = useBlurredPowerMenu;
             DialogTransitionAnimator.Controller controller =
                     expandable != null ? expandable.dialogTransitionController(
                             new DialogCuj(InteractionJankMonitor.CUJ_SHADE_DIALOG_OPEN,
@@ -3508,6 +3519,17 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                 mGlobalActionsLayout.setAlpha(alpha);
                 window.setDimAmount(mInitialWindowDimAmount * alpha);
 
+                if (mUseBlurredPowerMenu) {
+                    // Keep the same compact-to-full-size motion as the source-view transition,
+                    // while animating the blurred dialog itself instead of exposing the opaque
+                    // power button underneath it.
+                    float scale = isEnter
+                            ? 0.85f + 0.15f * progress
+                            : 1f - 0.15f * progress;
+                    mGlobalActionsLayout.setScaleX(scale);
+                    mGlobalActionsLayout.setScaleY(scale);
+                }
+
                 // TODO(b/213872558): Support devices that don't have their power button on the
                 // right.
                 float translation =
@@ -3540,6 +3562,10 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                 @Override
                 public void onAnimationEnd(Animator animation) {
                     mGlobalActionsLayout.setLayerType(mPreviousLayerType, null);
+                    if (mUseBlurredPowerMenu) {
+                        mGlobalActionsLayout.setScaleX(1f);
+                        mGlobalActionsLayout.setScaleY(1f);
+                    }
                     if (then != null) {
                         then.run();
                     }
