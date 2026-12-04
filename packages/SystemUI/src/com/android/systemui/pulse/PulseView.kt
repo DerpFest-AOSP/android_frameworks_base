@@ -66,10 +66,10 @@ class PulseView @JvmOverloads constructor(
         this.settingsRepo = settingsRepo
 
         renderer = PulseRenderer(context, settingsRepo)
-        engine = PulseEngine(context, settingsRepo) { processedHeights ->
+        engine = PulseEngine(settingsRepo) { processedHeights ->
             if (!rendering) return@PulseEngine
             renderer?.updateHeights(processedHeights)
-            postInvalidateOnAnimation()
+            invalidate()
         }
     }
 
