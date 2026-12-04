@@ -155,6 +155,7 @@ import com.android.systemui.qs.ui.composable.QsVolumeSliderRow
 import com.android.systemui.qs.ui.composable.QuickSettingsShade
 import com.android.systemui.qs.ui.composable.QuickSettingsShade.systemGestureExclusionInShade
 import com.android.systemui.qs.ui.composable.QuickSettingsTheme
+import com.android.systemui.qs.ui.composable.brightnessSliderDimensions
 import com.android.systemui.qs.ui.composable.rememberQsVolumeSliderViewModel
 import com.android.systemui.res.R
 import com.android.systemui.shade.ShadeDisplayAware
@@ -746,6 +747,7 @@ constructor(
                 val BrightnessSlider =
                     @Composable {
                         if (viewModel.isBrightnessSliderVisibleInQqs) {
+                            val showVolume = viewModel.isVolumeSliderVisible
                             val brightnessMargin =
                                 dimensionResource(R.dimen.qs_brightness_margin_top)
                             Element(Elements.BrightnessSlider, Modifier) {
@@ -758,10 +760,12 @@ constructor(
                                                 Color.Transparent,
                                                 ContainerColors.defaultContainerColor,
                                             ),
+                                        dimensions = brightnessSliderDimensions(showVolume),
                                         modifier =
                                             Modifier.fillMaxWidth()
-                                                .thenIf(viewModel.isVolumeSliderVisible) {
-                                                    Modifier.padding(vertical = brightnessMargin)
+                                                .padding(top = brightnessMargin)
+                                                .thenIf(showVolume) {
+                                                    Modifier.padding(bottom = brightnessMargin)
                                                 },
                                     )
                                 }
@@ -896,8 +900,9 @@ constructor(
                                 detailsViewModel = containerViewModel.detailsViewModel,
                             )
                         } else {
-                        val BrightnessSlider =
+                            val BrightnessSlider =
                             @Composable {
+                                val showVolume = viewModel.isVolumeSliderVisible
                                 val brightnessMargin =
                                     dimensionResource(R.dimen.qs_brightness_margin_top)
                                 Element(Elements.BrightnessSlider, Modifier) {
@@ -926,11 +931,13 @@ constructor(
                                                         Color.Transparent,
                                                         ContainerColors.defaultContainerColor,
                                                     ),
+                                                dimensions = brightnessSliderDimensions(showVolume),
                                                 modifier =
                                                     Modifier.fillMaxWidth()
-                                                        .thenIf(viewModel.isVolumeSliderVisible) {
+                                                        .padding(top = brightnessMargin)
+                                                        .thenIf(showVolume) {
                                                             Modifier.padding(
-                                                                vertical = brightnessMargin
+                                                                bottom = brightnessMargin
                                                             )
                                                         },
                                             )

@@ -35,6 +35,7 @@ import com.android.compose.animation.scene.ContentScope
 import com.android.compose.gesture.gesturesDisabled
 import com.android.compose.modifiers.thenIf
 import com.android.systemui.brightness.ui.compose.BrightnessSliderContainer
+import com.android.systemui.brightness.ui.compose.BrightnessSliderDimensions
 import com.android.systemui.brightness.ui.compose.ContainerColors
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.media.remedia.ui.compose.Media
@@ -46,6 +47,7 @@ import com.android.systemui.qs.panels.ui.model.QsShadeComponent
 import com.android.systemui.qs.shared.ui.QuickSettings.Elements
 import com.android.systemui.qs.ui.viewmodel.QuickSettingsContainerViewModel
 import com.android.systemui.res.R
+import com.android.systemui.volume.panel.component.volume.ui.composable.VolumeSliderDimensions
 import kotlinx.coroutines.flow.filterNotNull
 
 @Composable
@@ -68,7 +70,10 @@ fun ContentScope.QuickSettingsContent(
                             .filterNotNull()
                             .collect { isBrightnessSliderInteractable = it >= .5f }
                     }
-                    // Shared with QQS. Empty above and below once volume is hidden.
+                    // Header spacing stays. The inset under the track only separates
+                    // brightness from volume, so drop it once volume is hidden and match
+                    // the volume slider's padding. QQS uses the same condition.
+                    val showVolume = viewModel.isVolumeSliderVisible
                     val brightnessMargin = dimensionResource(R.dimen.qs_brightness_margin_top)
                     Element(modifier = Modifier, key = Elements.BrightnessSlider) {
                         BrightnessSliderContainer(
@@ -78,9 +83,11 @@ fun ContentScope.QuickSettingsContent(
                                     Color.Transparent,
                                     ContainerColors.defaultContainerColor,
                                 ),
+                            dimensions = brightnessSliderDimensions(showVolume),
                             modifier =
-                                Modifier.thenIf(viewModel.isVolumeSliderVisible) {
-                                        Modifier.padding(vertical = brightnessMargin)
+                                Modifier.padding(top = brightnessMargin)
+                                    .thenIf(showVolume) {
+                                        Modifier.padding(bottom = brightnessMargin)
                                     }
                                     .thenIf(!isBrightnessSliderInteractable) {
                                         Modifier.gesturesDisabled()
@@ -180,4 +187,15 @@ private fun QuickSettingsPanelLayout(
         horizontalArrangement = spacedBy(QuickSettingsShade.Dimensions.HorizontalPadding),
         modifier = modifier,
     )
+}
+
+/** Stock brightness padding matches the volume slider once that slider is hidden. */
+fun brightnessSliderDimensions(volumeVisible: Boolean): BrightnessSliderDimensions {
+    return if (volumeVisible) {
+        BrightnessSliderDimensions.Default
+    } else {
+        BrightnessSliderDimensions.Default.copy(
+            verticalPadding = VolumeSliderDimensions.Defaults.verticalPadding
+        )
+    }
 }

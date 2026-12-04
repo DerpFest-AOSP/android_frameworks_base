@@ -118,6 +118,7 @@ import com.android.systemui.qs.ui.composable.QsVolumeSliderRow
 import com.android.systemui.qs.ui.composable.QuickSettingsContent
 import com.android.systemui.qs.ui.composable.QuickSettingsShade
 import com.android.systemui.qs.ui.composable.activeTileDetailsWhileVisible
+import com.android.systemui.qs.ui.composable.brightnessSliderDimensions
 import com.android.systemui.qs.ui.composable.rememberQsVolumeSliderViewModel
 import com.android.systemui.res.R
 import com.android.systemui.scene.session.ui.composable.SaveableSession
@@ -460,6 +461,7 @@ private fun ContentScope.SingleShade(
                                 qsContainerViewModel.isBrightnessSliderVisibleInQqs
                         ) {
                             // Same condition as expanded QS so Always brightness keeps one inset.
+                            val showVolume = qsContainerViewModel.isVolumeSliderVisible
                             val brightnessMargin =
                                 dimensionResource(R.dimen.qs_brightness_margin_top)
                             Element(
@@ -473,10 +475,12 @@ private fun ContentScope.SingleShade(
                                             Color.Transparent,
                                             ContainerColors.defaultContainerColor,
                                         ),
+                                    dimensions = brightnessSliderDimensions(showVolume),
                                     modifier =
                                         Modifier.fillMaxWidth()
-                                            .thenIf(qsContainerViewModel.isVolumeSliderVisible) {
-                                                Modifier.padding(vertical = brightnessMargin)
+                                            .padding(top = brightnessMargin)
+                                            .thenIf(showVolume) {
+                                                Modifier.padding(bottom = brightnessMargin)
                                             },
                                 )
                             }
