@@ -15,9 +15,7 @@ import android.hardware.display.DisplayManager
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
-import android.media.audiofx.Visualizer
 import android.os.Handler
-import android.os.HandlerThread
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
@@ -54,8 +52,8 @@ import kotlin.math.sqrt
 /**
  * Pulse styles drawn in a strip along the bottom of the screen while media plays outside
  * the lockscreen. Style, color, bar count, rounding, and height come from the Pulse
- * settings. Capture follows the playing audio session, and restarts if that capture
- * stops delivering frames. The overlay hides while the lockscreen visualizer is showing.
+ * settings. Frames come from the shared capture, so this overlay does not open a second
+ * visualizer. It hides while the lockscreen visualizer is showing.
  */
 @SysUISingleton
 class NavbarPulse @Inject constructor(
@@ -64,25 +62,12 @@ class NavbarPulse @Inject constructor(
 ) : CoreStartable {
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val audioThread = HandlerThread("navbar-pulse").apply { start() }
-    private val audioHandler = Handler(audioThread.looper)
     private val settings = PulseSettingsRepository(context)
     private var windowContext: Context? = null
     private var windowManager: WindowManager? = null
     @Volatile
     private var view: PulseOverlayView? = null
-    // Audio thread only.
-    private var visualizer: Visualizer? = null
-    private var attachedSession = -1
-    @Volatile
-    private var captureSession = 0
-    @Volatile
-    private var lastFftUptime = 0L
-    @Volatile
-    private var lastLinkUptime = 0L
-    @Volatile
-    private var mixCaptureFailed = false
-    // Audio thread only. Raw FFT frames jump; these hold the eased bar levels.
+    // Main thread only. Raw FFT frames jump; these hold the eased bar levels.
     private var bandLevels = FloatArray(0)
     private var smoothedLevels = FloatArray(0)
     private var lastLevelUptime = 0L
@@ -96,25 +81,9 @@ class NavbarPulse @Inject constructor(
     private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
         override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) {
             val playing = isAudible(configs)
-            val session = musicSession(configs)
-            if (playing == audioActive && session == captureSession) return
+            if (playing == audioActive) return
             audioActive = playing
-            captureSession = session
             update()
-        }
-    }
-
-    private val captureWatch = object : Runnable {
-        override fun run() {
-            if (view == null || !audioActive) return
-            val now = SystemClock.uptimeMillis()
-            // The effect can be disabled by audio flinger while the window is still up.
-            // The last frame then sits there until something recreates the capture.
-            if (now - lastFftUptime > CAPTURE_STALE_MS && now - lastLinkUptime > CAPTURE_STALE_MS) {
-                val session = captureSession
-                audioHandler.post { restartVisualizer(session) }
-            }
-            mainHandler.postDelayed(this, CAPTURE_STALE_MS)
         }
     }
 
@@ -177,9 +146,7 @@ class NavbarPulse @Inject constructor(
 
         val audio = context.getSystemService(AudioManager::class.java)
         audio?.registerAudioPlaybackCallback(playbackCallback, mainHandler)
-        val configs = audio?.activePlaybackConfigurations
-        audioActive = isAudible(configs)
-        captureSession = musicSession(configs)
+        audioActive = isAudible(audio?.activePlaybackConfigurations)
 
         commandQueue.addCallback(object : CommandQueue.Callbacks {
             override fun onSystemBarAttributesChanged(
@@ -232,17 +199,11 @@ class NavbarPulse @Inject constructor(
             && audioActive
             && host?.pulseRunning != true
         if (show && showWindow()) {
-            val session = captureSession
-            audioHandler.post { linkVisualizer(session) }
-            mainHandler.removeCallbacks(captureWatch)
-            mainHandler.postDelayed(captureWatch, CAPTURE_STALE_MS)
-        } else if (!show) {
-            mainHandler.removeCallbacks(captureWatch)
-            audioHandler.post { releaseVisualizer() }
-            hideWindow()
+            host?.setNavbarWantsAudio(true)
+        } else {
+            host?.setNavbarWantsAudio(false)
+            if (!show) hideWindow()
         }
-        // Mix capture feeds this overlay. Session capture is only the fallback, and the lockscreen.
-        host?.setNavbarWantsAudio(show && mixCaptureFailed)
     }
 
     /** 100% is the 48dp of visualizer above the gesture area. */
@@ -268,21 +229,6 @@ class NavbarPulse @Inject constructor(
             }
         }
         return false
-    }
-
-    private fun musicSession(configs: List<AudioPlaybackConfiguration>?): Int {
-        if (configs == null) return 0
-        for (config in configs) {
-            if (!config.isActive) continue
-            val session = config.sessionId
-            if (session <= 0) continue
-            when (config.audioAttributes.usage) {
-                AudioAttributes.USAGE_MEDIA,
-                AudioAttributes.USAGE_GAME,
-                AudioAttributes.USAGE_UNKNOWN -> return session
-            }
-        }
-        return 0
     }
 
     private fun isNavbarEnabled(): Boolean {
@@ -354,101 +300,12 @@ class NavbarPulse @Inject constructor(
             Log.w(TAG, "Pulse window already gone", e)
         }
         overlay.renderer.cleanup()
-    }
-
-    private fun restartVisualizer(session: Int) {
-        releaseVisualizer()
-        linkVisualizer(session)
-    }
-
-    private fun linkVisualizer(session: Int) {
-        if (visualizer != null && attachedSession == session) return
-        releaseVisualizer()
-        if (!attachVisualizer(session) && session != 0) {
-            attachVisualizer(0)
-        }
-    }
-
-    private fun attachVisualizer(session: Int): Boolean {
-        var created: Visualizer? = null
-        try {
-            created = Visualizer(session).apply { enabled = false }
-            val range = Visualizer.getCaptureSizeRange()
-            created.captureSize = range[1]
-            val maxRate = Visualizer.getMaxCaptureRate()
-            val rate = if (maxRate > 0) (maxRate * 0.75f).toInt() else 10000
-            val status = created.setDataCaptureListener(
-                object : Visualizer.OnDataCaptureListener {
-                    override fun onWaveFormDataCapture(
-                        visualizer: Visualizer?,
-                        waveform: ByteArray?,
-                        samplingRate: Int,
-                    ) {
-                    }
-
-                    override fun onFftDataCapture(
-                        visualizer: Visualizer?,
-                        fft: ByteArray?,
-                        samplingRate: Int,
-                    ) {
-                        if (fft != null) onFft(fft)
-                    }
-                },
-                rate,
-                false,
-                true,
-            )
-            if (status != Visualizer.SUCCESS) {
-                throw IllegalStateException("capture listener $status")
-            }
-            created.enabled = true
-            visualizer = created
-            attachedSession = session
-            val now = SystemClock.uptimeMillis()
-            lastLinkUptime = now
-            lastFftUptime = now
-            created = null
-            if (mixCaptureFailed) {
-                mixCaptureFailed = false
-                mainHandler.post {
-                    PulseViewController.peek()?.setNavbarWantsAudio(false)
-                }
-            }
-            return true
-        } catch (e: RuntimeException) {
-            Log.w(TAG, "Visualizer unavailable session=$session", e)
-            created?.release()
-            if (session == 0) {
-                mixCaptureFailed = true
-                // Session capture still moves the lockscreen visualizer. Use it if the mix is closed.
-                mainHandler.post {
-                    if (view != null) {
-                        PulseViewController.peek()?.setNavbarWantsAudio(true)
-                    }
-                }
-            }
-            return false
-        }
-    }
-
-    private fun releaseVisualizer() {
-        val viz = visualizer
-        visualizer = null
-        attachedSession = -1
         bandLevels = FloatArray(0)
         smoothedLevels = FloatArray(0)
         lastLevelUptime = 0L
-        if (viz == null) return
-        try {
-            viz.enabled = false
-            viz.release()
-        } catch (e: RuntimeException) {
-            Log.w(TAG, "Visualizer release failed", e)
-        }
     }
 
     private fun onFft(fft: ByteArray) {
-        lastFftUptime = SystemClock.uptimeMillis()
         val overlay = view ?: return
         val count = settings.getBarCount()
         if (bandLevels.size != count) bandLevels = FloatArray(count)
@@ -554,7 +411,6 @@ class NavbarPulse @Inject constructor(
 
     companion object {
         private const val TAG = "NavbarPulse"
-        private const val CAPTURE_STALE_MS = 800L
         private const val ATTACK_MS = 110f
         private const val RELEASE_MS = 280f
 
