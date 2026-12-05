@@ -36,7 +36,8 @@ class PulseViewController @Inject constructor(
     ScrimUtils.ScrimEventListener {
 
     private val mainScope = MainScope()
-    private var listenersRegistered = false
+    private var scrimRegistered = false
+    private var mediaRegistered = false
 
     private var isMediaPlaying = false
     private var bouncerShowingOrKeyguardDismissing = false
@@ -108,25 +109,46 @@ class PulseViewController @Inject constructor(
     }
 
     private fun onSettingsChanged() {
-        val enabled = pulseEnabled
-        if (enabled && !listenersRegistered) {
-            ScrimUtils.get().addListener(this)
-            mediaSessionManager.addListener(this)
-            listenersRegistered = true
-        } else if (!enabled && listenersRegistered) {
-            ScrimUtils.get().removeListener(this)
-            mediaSessionManager.removeListener(this)
-            listenersRegistered = false
-            pulseRunning = false
-        }
+        syncListeners()
         updateState()
         // Re-apply even when show state is unchanged so always-on haptics can keep capture alive.
-        // Turning pulse off hides immediately; show and hide otherwise fade.
-        updatePulse(pulseRunning, animated = enabled)
+        // Turning the lockscreen visualizer off hides it immediately.
+        updatePulse(pulseRunning, animated = pulseEnabled)
+    }
+
+    /**
+     * Keyguard and doze callbacks only matter for the lockscreen visualizer. Album color is
+     * shared with the navbar, so the media listener stays while either surface is enabled.
+     */
+    private fun syncListeners() {
+        if (pulseEnabled) {
+            if (!scrimRegistered) {
+                ScrimUtils.get().addListener(this)
+                scrimRegistered = true
+            }
+        } else if (scrimRegistered) {
+            ScrimUtils.get().removeListener(this)
+            scrimRegistered = false
+            pulseRunning = false
+        }
+
+        val wantMedia = pulseEnabled || settingsRepository.isNavbarPulseEnabled()
+        if (wantMedia) {
+            if (!mediaRegistered) {
+                mediaSessionManager.addListener(this)
+                mediaRegistered = true
+            }
+        } else if (mediaRegistered) {
+            mediaSessionManager.removeListener(this)
+            mediaRegistered = false
+        }
     }
 
     private fun updatePulse(show: Boolean, animated: Boolean = true) {
-        val keepCapture = pulseEnabled && (show || hapticsMode > 1 || navbarWantsAudio)
+        // Always-on haptics keep the capture alive for whichever surface is enabled.
+        val hapticsKeepAlive = hapticsMode > 1 &&
+            (pulseEnabled || settingsRepository.isNavbarPulseEnabled())
+        val keepCapture = navbarWantsAudio || (pulseEnabled && show) || hapticsKeepAlive
         if (show == appliedShow && keepCapture == appliedKeepCapture) return
         appliedShow = show
         appliedKeepCapture = keepCapture
@@ -238,10 +260,13 @@ class PulseViewController @Inject constructor(
         mainScope.cancel()
         view.setShown(shown = false, animated = false)
         settingsRepository.stopObserving()
-        if (listenersRegistered) {
+        if (scrimRegistered) {
             ScrimUtils.get().removeListener(this)
+            scrimRegistered = false
+        }
+        if (mediaRegistered) {
             mediaSessionManager.removeListener(this)
-            listenersRegistered = false
+            mediaRegistered = false
         }
         audioProcessor.cleanup()
         bassHaptics.reset()

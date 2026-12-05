@@ -193,7 +193,6 @@ class NavbarPulse @Inject constructor(
         // tracks while sound is still coming out, and tearing the window down on that
         // makes the bars vanish.
         val show = isNavbarEnabled()
-            && settings.isPulseEnabled()
             && screenOn
             && !powerSave
             && audioActive

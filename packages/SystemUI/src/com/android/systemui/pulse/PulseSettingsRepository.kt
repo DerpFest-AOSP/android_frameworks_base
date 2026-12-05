@@ -31,6 +31,7 @@ class PulseSettingsRepository(private val context: Context) {
 
     companion object {
         private const val PULSE_ENABLED = Settings.Secure.LOCKSCREEN_PULSE_ENABLED
+        private const val NAVBAR_PULSE_ENABLED = Settings.System.PULSE_NAVBAR_ENABLED
         private const val PULSE_AMBIENT_ENABLED = Settings.Secure.AMBIENT_PULSE_ENABLED
         private const val PULSE_BAR_COUNT = Settings.Secure.PULSE_BAR_COUNT
         private const val PULSE_ROUNDED_BARS = Settings.Secure.PULSE_ROUNDED_BARS
@@ -56,6 +57,7 @@ class PulseSettingsRepository(private val context: Context) {
     private var onSettingsChangedListener: (() -> Unit)? = null
 
     private var cachedEnabled: Boolean? = null
+    private var cachedNavbarEnabled: Boolean? = null
     private var cachedAmbientEnabled: Boolean? = null
     private var cachedBarCount: Int? = null
     private var cachedRoundedBars: Boolean? = null
@@ -72,6 +74,7 @@ class PulseSettingsRepository(private val context: Context) {
 
         listOf(
             Settings.Secure.getUriFor(PULSE_ENABLED),
+            Settings.System.getUriFor(NAVBAR_PULSE_ENABLED),
             Settings.Secure.getUriFor(PULSE_AMBIENT_ENABLED),
             Settings.Secure.getUriFor(PULSE_BAR_COUNT),
             Settings.Secure.getUriFor(PULSE_ROUNDED_BARS),
@@ -102,6 +105,18 @@ class PulseSettingsRepository(private val context: Context) {
             cachedEnabled = getSecureSetting(PULSE_ENABLED, DEFAULT_ENABLED)
         }
         return cachedEnabled!!
+    }
+
+    fun isNavbarPulseEnabled(): Boolean {
+        if (cachedNavbarEnabled == null) {
+            cachedNavbarEnabled = Settings.System.getIntForUser(
+                context.contentResolver,
+                NAVBAR_PULSE_ENABLED,
+                0,
+                UserHandle.USER_CURRENT,
+            ) == 1
+        }
+        return cachedNavbarEnabled!!
     }
 
     fun isPulseAmbientEnabled(): Boolean {
@@ -173,6 +188,7 @@ class PulseSettingsRepository(private val context: Context) {
 
     fun invalidateCache() {
         cachedEnabled = null
+        cachedNavbarEnabled = null
         cachedAmbientEnabled = null
         cachedBarCount = null
         cachedRoundedBars = null
