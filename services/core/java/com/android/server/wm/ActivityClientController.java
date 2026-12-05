@@ -50,6 +50,7 @@ import static android.view.WindowManager.TRANSIT_TO_FRONT;
 
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_CONFIGURATION;
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_IMMERSIVE;
+import static com.android.server.display.LMOFreeformDisplayAdapter.UNIQUE_ID_PREFIX;
 import static com.android.server.wm.ActivityRecord.State.DESTROYED;
 import static com.android.server.wm.ActivityRecord.State.DESTROYING;
 import static com.android.server.wm.ActivityRecord.State.PAUSING;
@@ -1982,6 +1983,14 @@ class ActivityClientController extends IActivityClientController.Stub {
                     return;
                 }
                 finishTask = shouldFinishTaskOnBackPressed() >= 1;
+                // These tasks are started by the system, so the normal "move home" check does
+                // not apply and Back would finish the activity. The floating window moves the
+                // task home and closes itself.
+                if (isOnLMOFreeformDisplay(r) && shouldCloseLMOFreeform(r, root)) {
+                    mService.getTaskChangeNotificationController()
+                            .notifyBackPressedOnTaskRoot(task.getTaskInfo());
+                    return;
+                }
                 if (!finishTask && shouldMoveTaskToBack(r, root)) {
                     moveActivityTaskToBackInner(task);
                     return;
@@ -1993,6 +2002,25 @@ class ActivityClientController extends IActivityClientController.Stub {
         } finally {
             Binder.restoreCallingIdentity(origId);
         }
+    }
+
+    private static boolean isOnLMOFreeformDisplay(ActivityRecord r) {
+        final DisplayContent dc = r.getDisplayContent();
+        final String uniqueId = dc != null ? dc.getDisplayInfo().uniqueId : null;
+        return uniqueId != null && uniqueId.startsWith(UNIQUE_ID_PREFIX);
+    }
+
+    private static boolean shouldCloseLMOFreeform(ActivityRecord r, ActivityRecord rootActivity) {
+        if (r != rootActivity && !isRelativeTaskRootActivity(r, rootActivity)) {
+            return false;
+        }
+        final Task task = r.getTask();
+        if (task == null || rootActivity.mActivityComponent == null) {
+            return false;
+        }
+        return rootActivity.mActivityComponent.equals(task.realActivity)
+                && isTopActivityInTaskFragment(r)
+                && ActivityRecord.isMainIntent(rootActivity.intent);
     }
 
     private static boolean isOnComputerControlDisplay(ActivityRecord r) {
