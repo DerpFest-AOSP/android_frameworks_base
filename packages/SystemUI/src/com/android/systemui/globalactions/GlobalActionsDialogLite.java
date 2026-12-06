@@ -340,7 +340,6 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
     private MyAdapter mAdapter;
     private MyOverflowAdapter mOverflowAdapter;
     private MyPowerOptionsAdapter mPowerAdapter;
-    private MyRestartOptionsAdapter mRestartAdapter;
     private MyUsersAdapter mUsersAdapter;
     private String[] mActions;
 
@@ -977,7 +976,6 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         mAdapter = new MyAdapter();
         mOverflowAdapter = new MyOverflowAdapter();
         mPowerAdapter = new MyPowerOptionsAdapter();
-        mRestartAdapter = new MyRestartOptionsAdapter();
         mUsersAdapter = new MyUsersAdapter();
     }
 
@@ -1019,7 +1017,6 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                 mAdapter,
                 mOverflowAdapter,
                 mPowerAdapter,
-                mRestartAdapter,
                 mUsersAdapter,
                 mStatusBarWindowControllerStore.forDisplay(context.getDisplayId()),
                 mKeyguardShowing,
@@ -1954,10 +1951,21 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
      * The adapter used for power menu items shown in the global actions dialog.
      */
     public class MyAdapter extends MultiListAdapter {
+        private boolean mShowingRestartOptions = false;
+
+        public boolean isShowingRestartOptions() {
+            return mShowingRestartOptions;
+        }
+
+        public void setShowingRestartOptions(boolean show) {
+            mShowingRestartOptions = show;
+        }
+
         private int countItems(boolean separated) {
             int count = 0;
-            for (int i = 0; i < mItems.size(); i++) {
-                final Action action = mItems.get(i);
+            List<Action> items = mShowingRestartOptions ? mRestartItems : mItems;
+            for (int i = 0; i < items.size(); i++) {
+                final Action action = items.get(i);
 
                 if (action.shouldBeSeparated() == separated) {
                     count++;
@@ -1994,8 +2002,9 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         @Override
         public Action getItem(int position) {
             int filteredPos = 0;
-            for (int i = 0; i < mItems.size(); i++) {
-                final Action action = mItems.get(i);
+            List<Action> items = mShowingRestartOptions ? mRestartItems : mItems;
+            for (int i = 0; i < items.size(); i++) {
+                final Action action = items.get(i);
                 if (!shouldShowAction(action)) {
                     continue;
                 }
@@ -2183,29 +2192,18 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         private void onClickItem(int position) {
             Action item = getItem(position);
             if (!(item instanceof SilentModeTriStateAction)) {
-                if (mDelegate != null
-                        && !(item instanceof RestartAction && shouldShowRestartSubmenu())) {
-                    // Usually clicking an item shuts down the phone, locks, or starts an activity.
-                    // We don't want to animate back into the power button when that happens, so we
-                    // disable the dialog animation before dismissing.
-                    mDelegate.dismissWithoutAnimation();
+                if (mDelegate != null) {
+                    if (!(item instanceof RestartAction && shouldShowRestartSubmenu())) {
+                        // Usually clicking an item shuts down the phone, locks, or starts an
+                        // activity. We don't want to animate back into the power button when that
+                        // happens, so we disable the dialog animation before dismissing.
+                        mDelegate.dismissWithoutAnimation();
+                    }
                 } else {
                     Log.w(TAG, "Action clicked while mDialog is null.");
                 }
                 item.onPress();
             }
-        }
-    }
-
-    public class MyRestartOptionsAdapter extends MyPowerOptionsAdapter {
-        @Override
-        public int getCount() {
-            return mRestartItems.size();
-        }
-
-        @Override
-        public Action getItem(int position) {
-            return mRestartItems.get(position);
         }
     }
 
@@ -3008,8 +3006,6 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         @NonNull
         private final MyPowerOptionsAdapter mPowerOptionsAdapter;
         @NonNull
-        private final MyRestartOptionsAdapter mRestartOptionsAdapter;
-        @NonNull
         private final MyUsersAdapter mUsersAdapter;
         @NonNull
         private final StatusBarWindowController mStatusBarWindowController;
@@ -3056,18 +3052,13 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         @Nullable
         private Dialog mPowerOptionsDialog;
         @Nullable
-        private Dialog mRestartOptionsDialog;
-        @Nullable
         private Dialog mUsersDialog;
         @Nullable
         private ListPopupWindow mOverflowPopup;
         private float mInitialWindowDimAmount;
         private boolean mUseBlurredPowerMenu;
 
-        private final OnBackInvokedCallback mOnBackInvokedCallback = () -> {
-            logOnBackInvocation();
-            dismiss();
-        };
+        private final OnBackInvokedCallback mOnBackInvokedCallback;
 
         @VisibleForTesting
         final GestureDetector.SimpleOnGestureListener mGestureListener =
@@ -3123,7 +3114,6 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                 @Assisted @NonNull MyAdapter adapter,
                 @Assisted @NonNull MyOverflowAdapter overflowAdapter,
                 @Assisted @NonNull MyPowerOptionsAdapter powerAdapter,
-                @Assisted @NonNull MyRestartOptionsAdapter restartAdapter,
                 @Assisted @NonNull MyUsersAdapter usersAdapter,
                 @Assisted @NonNull StatusBarWindowController statusBarWindowController,
                 @Assisted boolean keyguardShowing,
@@ -3146,7 +3136,6 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             mAdapter = adapter;
             mOverflowAdapter = overflowAdapter;
             mPowerOptionsAdapter = powerAdapter;
-            mRestartOptionsAdapter = restartAdapter;
             mUsersAdapter = usersAdapter;
             mStatusBarWindowController = statusBarWindowController;
             mKeyguardShowing = keyguardShowing;
@@ -3166,6 +3155,15 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             mSystemUIDialogFactory = systemUIDialogFactory;
             mGestureDetector = new GestureDetector(context, mGestureListener);
             mDeviceEntryInteractor = deviceEntryInteractor;
+            mOnBackInvokedCallback = () -> {
+                logOnBackInvocation();
+                if (mAdapter.isShowingRestartOptions()) {
+                    mAdapter.setShowingRestartOptions(false);
+                    mGlobalActionsLayout.updateList();
+                } else {
+                    dismiss();
+                }
+            };
         }
 
         @NonNull
@@ -3246,9 +3244,9 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         }
 
         public void showRestartOptionsMenu() {
-            mRestartOptionsDialog = GlobalActionsPowerDialog.create(mContext,
-                    mRestartOptionsAdapter);
-            mRestartOptionsDialog.show();
+            dismissPowerOptions();
+            mAdapter.setShowingRestartOptions(true);
+            mGlobalActionsLayout.updateList();
         }
 
         public void showUsersMenu() {
@@ -3598,9 +3596,9 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         }
 
         private void onDismiss() {
+            mAdapter.setShowingRestartOptions(false);
             dismissOverflow();
             dismissPowerOptions();
-            dismissRestartOptions();
             dismissUsers();
             mTopUiController.setRequestTopUi(false, TAG);
         }
@@ -3614,12 +3612,6 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         private void dismissPowerOptions() {
             if (mPowerOptionsDialog != null) {
                 mPowerOptionsDialog.dismiss();
-            }
-        }
-
-        private void dismissRestartOptions() {
-            if (mRestartOptionsDialog != null) {
-                mRestartOptionsDialog.dismiss();
             }
         }
 
@@ -3653,7 +3645,6 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             // Dismiss the dropdown menus.
             dismissOverflow();
             dismissPowerOptions();
-            dismissRestartOptions();
             dismissUsers();
 
             // Update the list as the max number of items per row has probably changed.
@@ -3673,7 +3664,6 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                     @NonNull MyAdapter adapter,
                     @NonNull MyOverflowAdapter overflowAdapter,
                     @NonNull MyPowerOptionsAdapter powerAdapter,
-                    @NonNull MyRestartOptionsAdapter restartAdapter,
                     @NonNull MyUsersAdapter usersAdapter,
                     @NonNull StatusBarWindowController statusBarWindowController,
                     boolean keyguardShowing,
