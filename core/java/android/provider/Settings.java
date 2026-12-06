@@ -7459,6 +7459,14 @@ public final class Settings {
                 "status_bar_dynamic_island_vertical_offset";
 
         /**
+         * Whether the dynamic island plays an edge glow when it appears or the track changes.
+         * Defaults to on.
+         * @hide
+         */
+        public static final String STATUS_BAR_DYNAMIC_ISLAND_STATUS_GLOW =
+                "status_bar_dynamic_island_status_glow";
+
+        /**
          * Defines the screen-off animation to display.
          * 0 = Fade (stock ColorFade behaviour, default)
          * 1 = CRT (ElectronBeam)

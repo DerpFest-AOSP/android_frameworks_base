@@ -158,6 +158,7 @@ public class SystemSettings {
                 Settings.System.STATUS_BAR_DYNAMIC_ISLAND_WIDTH,
                 Settings.System.STATUS_BAR_DYNAMIC_ISLAND_HEIGHT_SCALE,
                 Settings.System.STATUS_BAR_DYNAMIC_ISLAND_VERTICAL_OFFSET,
+                Settings.System.STATUS_BAR_DYNAMIC_ISLAND_STATUS_GLOW,
                 Settings.System.STATUS_BAR_SHADE_SPLIT_PERCENTAGE
         ));
         return settings.toArray(new String[0]);

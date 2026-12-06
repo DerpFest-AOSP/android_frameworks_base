@@ -186,6 +186,7 @@ fun StatusBarDynamicIslandChip(
                 )
                 .width(if (isCallChip) maxOf(configuredWidth, CallMinWidth) else configuredWidth)
                 .graphicsLayer { scaleX = collapseState.scale }
+                .islandStatusGlow(viewModel.statusGlowKey(), IslandGlowCorner, capsule = true)
                 .clip(chipShape)
                 .background(chipBackgroundColor)
                 .border(width = 1.dp, color = chipOutline, shape = chipShape)
@@ -410,6 +411,7 @@ private fun UtilityStatusIslandChip(
                     Modifier.width(connectedIslandWidth)
                 }
             )
+            .islandStatusGlow(viewModel.statusGlowKey(), IslandGlowCorner, capsule = true)
             .clip(RoundedCornerShape(50))
             .background(chipBackgroundColor)
             .border(width = 1.dp, color = chipOutline, shape = RoundedCornerShape(50))
@@ -648,6 +650,7 @@ private fun CameraSplitRow(
 }
 
 private val CameraSplitSpacing = 8.dp
+private val IslandGlowCorner = 100.dp
 private val CompactUtilityStartTextWidth = 36.dp
 private const val AlarmCountdownTickMs = 30_000L
 private const val MaxPageDots = 5
@@ -881,3 +884,11 @@ private fun rememberDynamicIslandCollapseState(isOpen: Boolean): DynamicIslandCo
     val alpha = (scaleX.value / fadeThreshold).coerceIn(0f, 1f)
     return DynamicIslandCollapseState(scale = scaleX.value, contentAlpha = alpha)
 }
+
+/** What the status glow runs for: a new track, a new call, or another kind of chip. */
+private fun PopupChipModel.Shown.statusGlowKey(): Any =
+    when (val content = popupContent) {
+        is PopupContentModel.Media -> chipId to content.model.songName?.toString()
+        is PopupContentModel.OngoingCall -> chipId to content.event.callType
+        else -> chipId to content::class
+    }

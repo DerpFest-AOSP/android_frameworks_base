@@ -41,6 +41,7 @@ object DynamicIslandFeatureSettings {
     const val WIDTH = Settings.System.STATUS_BAR_DYNAMIC_ISLAND_WIDTH
     const val HEIGHT_SCALE = Settings.System.STATUS_BAR_DYNAMIC_ISLAND_HEIGHT_SCALE
     const val VERTICAL_OFFSET = Settings.System.STATUS_BAR_DYNAMIC_ISLAND_VERTICAL_OFFSET
+    const val STATUS_GLOW = Settings.System.STATUS_BAR_DYNAMIC_ISLAND_STATUS_GLOW
 
     const val SCALE_MIN = 0.7f
     const val SCALE_MAX = 1.4f
