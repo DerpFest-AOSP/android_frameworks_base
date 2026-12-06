@@ -28,23 +28,26 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 
 class DisabledContentInteractor
 @Inject
-constructor(private val shadeStatusBarComponentsInteractor: ShadeStatusBarComponentsInteractor) {
+constructor(
+    private val shadeStatusBarComponentsInteractor: ShadeStatusBarComponentsInteractor,
+    private val qsLockscreenAccessInteractor: QsLockscreenAccessInteractor,
+) {
 
     /** Returns `true` if the given [key] is disabled; `false` if it's enabled */
     fun isDisabled(
         key: ContentKey,
         disabledFlags: DisableFlagsModel = shadeStatusBarComponentsInteractor.disableFlags.value,
+        quickSettingsBlocked: Boolean = qsLockscreenAccessInteractor.quickSettingsBlocked.value,
     ): Boolean {
         return with(disabledFlags) {
             when (key) {
                 Scenes.Shade,
                 Overlays.NotificationsShade -> !isShadeEnabled()
                 Scenes.QuickSettings,
-                Overlays.QuickSettingsShade -> !isQuickSettingsEnabled()
+                Overlays.QuickSettingsShade -> !isQuickSettingsEnabled() || quickSettingsBlocked
                 else -> false
             }
         }
@@ -52,8 +55,12 @@ constructor(private val shadeStatusBarComponentsInteractor: ShadeStatusBarCompon
 
     /** Runs the given [block] each time that [key] becomes disabled. */
     suspend fun repeatWhenDisabled(key: ContentKey, block: suspend (disabled: ContentKey) -> Unit) {
-        shadeStatusBarComponentsInteractor.disableFlags
-            .map { isDisabled(key) }
+        combine(
+                shadeStatusBarComponentsInteractor.disableFlags,
+                qsLockscreenAccessInteractor.quickSettingsBlocked,
+            ) { disabledFlags, quickSettingsBlocked ->
+                isDisabled(key, disabledFlags, quickSettingsBlocked)
+            }
             .distinctUntilChanged()
             .collectLatest { isDisabled ->
                 if (isDisabled) {
@@ -69,9 +76,11 @@ constructor(private val shadeStatusBarComponentsInteractor: ShadeStatusBarCompon
     fun filteredUserActions(
         unfiltered: Flow<Map<UserAction, UserActionResult>>
     ): Flow<Map<UserAction, UserActionResult>> {
-        return combine(shadeStatusBarComponentsInteractor.disableFlags, unfiltered) {
-            disabledFlags,
-            unfilteredMap ->
+        return combine(
+            shadeStatusBarComponentsInteractor.disableFlags,
+            qsLockscreenAccessInteractor.quickSettingsBlocked,
+            unfiltered,
+        ) { disabledFlags, quickSettingsBlocked, unfilteredMap ->
             unfilteredMap.filterValues { actionResult ->
                 val destination =
                     when (actionResult) {
@@ -82,7 +91,11 @@ constructor(private val shadeStatusBarComponentsInteractor: ShadeStatusBarCompon
                     }
                 if (destination != null) {
                     // results that lead to a disabled destination get filtered out.
-                    !isDisabled(key = destination, disabledFlags = disabledFlags)
+                    !isDisabled(
+                        key = destination,
+                        disabledFlags = disabledFlags,
+                        quickSettingsBlocked = quickSettingsBlocked,
+                    )
                 } else {
                     // Action results that don't lead to a destination are never filtered out.
                     true

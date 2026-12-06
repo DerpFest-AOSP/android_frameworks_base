@@ -19,12 +19,13 @@ package com.android.systemui.scene.domain
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.log.table.TableLogBuffer
 import com.android.systemui.log.table.TableLogBufferFactory
+import com.android.systemui.scene.domain.interactor.QsLockscreenAccessModule
 import com.android.systemui.scene.domain.resolver.SceneResolverModule
 import dagger.Module
 import dagger.Provides
 import javax.inject.Qualifier
 
-@Module(includes = [SceneResolverModule::class])
+@Module(includes = [SceneResolverModule::class, QsLockscreenAccessModule::class])
 object SceneDomainModule {
 
     @JvmStatic

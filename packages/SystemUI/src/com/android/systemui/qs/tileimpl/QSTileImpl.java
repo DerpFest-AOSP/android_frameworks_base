@@ -31,7 +31,6 @@ import static com.android.settingslib.RestrictedLockUtils.EnforcedAdmin;
 import android.annotation.CallSuper;
 import android.annotation.NonNull;
 import android.annotation.SuppressLint;
-import android.app.KeyguardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.drawable.Drawable;
@@ -78,8 +77,6 @@ import java.io.PrintWriter;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-
-import lineageos.providers.LineageSettings;
 
 /**
  * Base quick-settings tile, extend this to create a new tile.
@@ -332,14 +329,10 @@ public abstract class QSTileImpl<TState extends State> implements QSTile, Lifecy
     }
 
     private void handleClick(int category, QSEvent event, int message, int eventId, Expandable expandable) {
-        final KeyguardManager keyguardManager = mContext.getSystemService(KeyguardManager.class);
         mMetricsLogger.write(populate(new LogMaker(category).setType(TYPE_ACTION)
                 .addTaggedData(FIELD_STATUS_BAR_STATE, mStatusBarStateController.getState())));
         mUiEventLogger.logWithInstanceId(event, 0, getMetricsSpec(), getInstanceId());
-        if (!keyguardManager.isDeviceLocked() ||
-                LineageSettings.Secure.getIntForUser(mContext.getContentResolver(),
-                LineageSettings.Secure.QS_TILES_TOGGLEABLE_ON_LOCK_SCREEN, 1,
-                        mHost.getUserId()) == 1) {
+        if (QsTileLockscreenPolicy.allowActions(mContext, mHost.getUserId())) {
             mHandler.obtainMessage(message, eventId, 0, expandable).sendToTarget();
         }
     }

@@ -102,6 +102,7 @@ import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.haptics.msdl.qs.TileHapticsViewModel
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.qs.flags.QsDetailedView
+import com.android.systemui.qs.tileimpl.QsTileLockscreenPolicy
 import com.android.systemui.qs.panels.ui.compose.BounceableInfo
 import com.android.systemui.qs.panels.ui.compose.Tooltip
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.ActiveIconCornerRadius
@@ -234,7 +235,16 @@ fun ContentScope.Tile(
                 styledColors ?: stockColors
             }
 
-        if (tile.spec.spec == "sound" && !iconOnly && !classicStyle && !shapes) {
+        val context = LocalContext.current
+        fun tileActionsAllowed() =
+            QsTileLockscreenPolicy.allowActions(context, tile.currentTileUser)
+        if (
+            tile.spec.spec == "sound" &&
+                !iconOnly &&
+                !classicStyle &&
+                !shapes &&
+                tileActionsAllowed()
+        ) {
             QSTileRingerSlider()
             return@trace
         }
@@ -398,18 +408,20 @@ fun ContentScope.Tile(
                 val useLongClickToSettings = !(iconOnly && isDualTarget && isClickable)
                 val longClick: (() -> Unit)? =
                     {
-                            hapticsViewModel.setTileInteractionState(
-                                TileHapticsViewModel.TileInteractionState.LONG_CLICKED
-                            )
+                            if (tileActionsAllowed()) {
+                                hapticsViewModel.setTileInteractionState(
+                                    TileHapticsViewModel.TileInteractionState.LONG_CLICKED
+                                )
 
-                            if (useLongClickToSettings) {
-                                tile.settingsClick(expandable)
-                            } else {
-                                val hasDetails =
-                                    QsDetailedView.isEnabled &&
-                                        detailsViewModel?.onTileClicked(tile.spec) == true
-                                if (!hasDetails) {
-                                    tile.mainClick(expandable)
+                                if (useLongClickToSettings) {
+                                    tile.settingsClick(expandable)
+                                } else {
+                                    val hasDetails =
+                                        QsDetailedView.isEnabled &&
+                                            detailsViewModel?.onTileClicked(tile.spec) == true
+                                    if (!hasDetails) {
+                                        tile.mainClick(expandable)
+                                    }
                                 }
                             }
                         }
@@ -419,7 +431,7 @@ fun ContentScope.Tile(
                 // dual target tile. These don't toggle on main click.
                 val bounceContainer = uiState.isToggleable && (iconOnly || !isDualTarget)
                 val click: (() -> Unit)? = onClick@{
-                    if (!isClickable) return@onClick
+                    if (!isClickable || !tileActionsAllowed()) return@onClick
 
                     if (iconOnly && isDualTarget) {
                         tile.toggleClick()
@@ -570,10 +582,12 @@ fun ContentScope.Tile(
                         } else if (tileStyle == QsTileStyle.DUO) {
                             val secondaryClick: (() -> Unit)? =
                                 {
-                                        hapticsViewModel.setTileInteractionState(
-                                            TileHapticsViewModel.TileInteractionState.CLICKED
-                                        )
-                                        tile.toggleClick()
+                                        if (tileActionsAllowed()) {
+                                            hapticsViewModel.setTileInteractionState(
+                                                TileHapticsViewModel.TileInteractionState.CLICKED
+                                            )
+                                            tile.toggleClick()
+                                        }
                                     }
                                     .takeIf { isDualTarget }
                             DuoTileContent(
@@ -597,10 +611,12 @@ fun ContentScope.Tile(
                             val iconShape by TileDefaults.animateIconShapeAsState(uiState, shapeMode)
                             val secondaryClick: (() -> Unit)? =
                                 {
-                                        hapticsViewModel.setTileInteractionState(
-                                            TileHapticsViewModel.TileInteractionState.CLICKED
-                                        )
-                                        tile.toggleClick()
+                                        if (tileActionsAllowed()) {
+                                            hapticsViewModel.setTileInteractionState(
+                                                TileHapticsViewModel.TileInteractionState.CLICKED
+                                            )
+                                            tile.toggleClick()
+                                        }
                                     }
                                     .takeIf { isDualTarget }
                             LargeTileContent(

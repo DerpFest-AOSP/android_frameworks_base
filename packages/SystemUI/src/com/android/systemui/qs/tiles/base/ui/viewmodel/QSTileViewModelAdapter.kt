@@ -31,6 +31,7 @@ import com.android.systemui.qs.QSHost
 import com.android.systemui.qs.tileimpl.QSTileImpl.DrawableIcon
 import com.android.systemui.qs.tileimpl.QSTileImpl.DrawableIconWithRes
 import com.android.systemui.qs.tileimpl.QSTileImpl.ResourceIcon
+import com.android.systemui.qs.tileimpl.QsTileLockscreenPolicy
 import com.android.systemui.qs.tiles.base.shared.model.QSTileConfig
 import com.android.systemui.qs.tiles.base.shared.model.QSTileState
 import com.android.systemui.qs.tiles.base.shared.model.QSTileUIConfig
@@ -135,22 +136,28 @@ constructor(
     }
 
     override fun click(expandable: Expandable?) {
+        if (!allowLockscreenActions()) return
         if (isActionSupported(QSTileState.UserAction.CLICK)) {
             qsTileViewModel.onActionPerformed(QSTileUserAction.Click(expandable))
         }
     }
 
     override fun secondaryClick(expandable: Expandable?) {
+        if (!allowLockscreenActions()) return
         if (isActionSupported(QSTileState.UserAction.TOGGLE_CLICK)) {
             qsTileViewModel.onActionPerformed(QSTileUserAction.ToggleClick(expandable))
         }
     }
 
     override fun longClick(expandable: Expandable?) {
+        if (!allowLockscreenActions()) return
         if (isActionSupported(QSTileState.UserAction.LONG_CLICK)) {
             qsTileViewModel.onActionPerformed(QSTileUserAction.LongClick(expandable))
         }
     }
+
+    private fun allowLockscreenActions(): Boolean =
+        QsTileLockscreenPolicy.allowActions(context, qsTileViewModel.currentTileUser)
 
     private fun isActionSupported(action: QSTileState.UserAction): Boolean =
         qsTileViewModel.currentState?.supportedActions?.contains(action) == true

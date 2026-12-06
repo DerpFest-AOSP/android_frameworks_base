@@ -19,7 +19,14 @@ package com.android.systemui.scene.domain.interactor
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.Kosmos.Fixture
 import com.android.systemui.shade.domain.interactor.shadeStatusBarComponentsInteractor
+import kotlinx.coroutines.flow.MutableStateFlow
 
 val Kosmos.disabledContentInteractor by Fixture {
-    DisabledContentInteractor(shadeStatusBarComponentsInteractor)
+    DisabledContentInteractor(shadeStatusBarComponentsInteractor, qsLockscreenAccessInteractor)
+}
+
+var Kosmos.qsLockscreenAccessInteractor by Fixture { FakeQsLockscreenAccessInteractor() }
+
+class FakeQsLockscreenAccessInteractor : QsLockscreenAccessInteractor {
+    override val quickSettingsBlocked = MutableStateFlow(false)
 }
