@@ -54,6 +54,7 @@ import com.android.internal.util.CollectionUtils;
 import com.android.server.pm.pkg.AndroidPackage;
 import com.android.server.pm.pkg.PackageState;
 
+import java.io.File;
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -234,6 +235,9 @@ final class OverlayManagerServiceImpl {
                         + "' for user " + newUserId + "", e);
             }
         }
+        // /data/resource-cache is wiped on OTA, but fabricated overlay settings are not.
+        // Drop registrations whose files are gone so processes stop preloading them.
+        removeFabricatedOverlaysWithMissingFiles(newUserId, updatedTargets);
 
         // Collect all of the categories in which we have at least one overlay enabled.
         final ArraySet<String> enabledCategories = new ArraySet<>();
@@ -703,6 +707,33 @@ final class OverlayManagerServiceImpl {
     }
 
     /**
+     * Removes fabricated overlays whose absolute base path no longer exists.
+     * Non-absolute paths are left alone so in-memory test doubles are not treated as missing.
+     */
+    private void removeFabricatedOverlaysWithMissingFiles(int userId,
+            @NonNull ArraySet<UserPackage> updatedTargets) {
+        final List<OverlayInfo> missing = new ArrayList<>();
+        mSettings.forEachMatching(userId, null /* overlayPackage */, null /* targetPackage */,
+                oi -> {
+                    if (oi.isFabricated() && isMissingAbsolutePath(oi.baseCodePath)) {
+                        missing.add(oi);
+                    }
+                });
+        for (int i = 0; i < missing.size(); i++) {
+            final OverlayInfo oi = missing.get(i);
+            Slog.i(TAG, "Removing fabricated overlay with missing path " + oi.baseCodePath);
+            if (mSettings.remove(oi.getOverlayIdentifier(), userId)) {
+                updatedTargets.add(UserPackage.of(userId, oi.targetPackageName));
+            }
+        }
+    }
+
+    /** Absolute paths that are not regular files. Relative paths are not considered missing. */
+    private static boolean isMissingAbsolutePath(@Nullable String path) {
+        return path != null && path.startsWith("/") && !new File(path).isFile();
+    }
+
+    /**
      * Retrieves information about the fabricated overlays still in use.
      * @return
      */
@@ -860,6 +891,9 @@ final class OverlayManagerServiceImpl {
                 return;
             }
             if (oi.isFabricated()) {
+                if (isMissingAbsolutePath(oi.baseCodePath)) {
+                    return;
+                }
                 paths.addNonApkPath(oi.baseCodePath);
             } else {
                 paths.addApkPath(oi.baseCodePath);
