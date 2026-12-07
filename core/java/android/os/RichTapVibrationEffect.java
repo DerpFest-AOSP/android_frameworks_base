@@ -90,8 +90,7 @@ public final class RichTapVibrationEffect {
      * @hide
      */
     public static boolean isSupported() {
-        return Resources.getSystem().getBoolean(R.bool.config_usesRichtapVibration) &&
-               checkIfRichTapSupport() != Vibrator.VIBRATION_EFFECT_SUPPORT_NO;
+        return checkIfRichTapSupport() != Vibrator.VIBRATION_EFFECT_SUPPORT_NO;
     }
 
     /**
@@ -100,6 +99,9 @@ public final class RichTapVibrationEffect {
      * @return A value indicating support status and version information
      */
     public static int checkIfRichTapSupport() {
+        if (!Resources.getSystem().getBoolean(R.bool.config_usesRichtapVibration)) {
+            return Vibrator.VIBRATION_EFFECT_SUPPORT_NO;
+        }
         return (AAC_CLIENT | MAJOR_RICHTAP_VERSION | MINOR_RICHTAP_VERSION);
     }
 
