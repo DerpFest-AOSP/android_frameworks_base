@@ -145,8 +145,10 @@ class PulseViewController @Inject constructor(
     }
 
     private fun updatePulse(show: Boolean, animated: Boolean = true) {
-        // Always-on haptics keep the capture alive for whichever surface is enabled.
+        // Always-on haptics keep the capture alive for whichever surface is enabled,
+        // but only while media is actually playing.
         val hapticsKeepAlive = hapticsMode > 1 &&
+            isMediaPlaying &&
             (pulseEnabled || settingsRepository.isNavbarPulseEnabled())
         val keepCapture = navbarWantsAudio || (pulseEnabled && show) || hapticsKeepAlive
         if (show == appliedShow && keepCapture == appliedKeepCapture) return
