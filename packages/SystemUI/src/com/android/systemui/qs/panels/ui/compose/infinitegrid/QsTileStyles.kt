@@ -64,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.android.compose.interaction.rememberCancellablePressInteractionSource
 import com.android.compose.theme.LocalAndroidColorScheme
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.qs.panels.shared.model.QsTileStyle
@@ -512,6 +513,17 @@ internal fun DuoTileContent(
     val segment by animateColorAsState(colors.iconBackground, label = "QSTileDuoSegment")
     val plate = MaterialTheme.colorScheme.onSurface.copy(alpha = .06f)
     val longPressLabel = longPressLabelSettings().takeIf { onLongClick != null }
+    val toggleInteractionSource = rememberCancellablePressInteractionSource()
+    val toggleLongClick =
+        onLongClick?.let { onLongClick ->
+            {
+                onLongClick()
+                // The long click action may open a new window before the pointer is released,
+                // in which case the clickable never receives the up event and the ripple stays
+                // visible. End the press explicitly.
+                toggleInteractionSource.cancelActivePresses()
+            }
+        }
     Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = modifier.fillMaxSize()) {
         Box(
             contentAlignment = Alignment.Center,
@@ -529,9 +541,10 @@ internal fun DuoTileContent(
                         } else {
                             Modifier.combinedClickable(
                                     onClick = toggleClick,
-                                    onLongClick = onLongClick,
+                                    onLongClick = toggleLongClick,
                                     onLongClickLabel = longPressLabel,
                                     hapticFeedbackEnabled = false,
+                                    interactionSource = toggleInteractionSource,
                                 )
                                 .semantics {
                                     accessibilityUiState?.let {

@@ -87,6 +87,7 @@ import androidx.compose.ui.util.trace
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.compose.animation.Expandable
 import com.android.compose.animation.bounceable
+import com.android.compose.interaction.rememberCancellablePressInteractionSource
 import com.android.compose.animation.rememberExpandableController
 import com.android.compose.animation.scene.ContentScope
 import com.android.compose.modifiers.thenIf
@@ -312,7 +313,8 @@ fun ContentScope.Tile(
                 label = "QSTileBackgroundColor",
             )
         val isDualTarget = uiState.handlesToggleClick
-        val interactionSource = remember { MutableInteractionSource() }
+        val interactionSource = rememberCancellablePressInteractionSource()
+        val circleInteraction = rememberCancellablePressInteractionSource()
 
         // When a full circle is requested, the outer expandable container is made invisible
         // (transparent, unrounded) and a separate circular clickable is drawn centered within it.
@@ -424,6 +426,11 @@ fun ContentScope.Tile(
                                     }
                                 }
                             }
+                            // The long click action may open a new window before the pointer is
+                            // released, in which case the clickable never receives the up event
+                            // and the ripple stays visible. End the press explicitly.
+                            interactionSource.cancelActivePresses()
+                            circleInteraction.cancelActivePresses()
                         }
                         .takeIf { !useLongClickToSettings || uiState.handlesSettingsClick }
 
@@ -490,7 +497,6 @@ fun ContentScope.Tile(
                     // outer expandable container was made transparent/unrounded above, so this is
                     // the only visible/clickable surface for the tile. Classic tiles paint their
                     // own badge in [ClassicTileContent], so the container stays undecorated.
-                    val circleInteraction = remember { MutableInteractionSource() }
                     Box(Modifier.fillMaxWidth().height(tileHeight)) {
                         Box(
                             modifier =
