@@ -556,7 +556,7 @@ private fun MediaDataModel.toMediaControlState(
                     ),
                 seekTo = token.toSeekAction(context),
                 durationMs = durationMs,
-                positionMs = positionMs,
+                positionMs = playbackPositionMs.longValue,
                 canBeScrubbed = canBeScrubbed,
                 isPlaying = state is MediaSessionState.Playing || state is MediaSessionState.Buffering,
                 packageName = packageName,
