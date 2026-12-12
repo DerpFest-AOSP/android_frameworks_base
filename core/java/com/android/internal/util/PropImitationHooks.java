@@ -374,10 +374,40 @@ public class PropImitationHooks {
             "VERSION.INCREMENTAL", "TYPE", "TAGS"
         };
         for (int i = 0; i < keys.length && i < parts.size(); i++) {
-            if (!parts.get(i).isEmpty()) {
-                fields.put(keys[i], parts.get(i));
+            String val = parts.get(i);
+            if (val.isEmpty()) continue;
+            // A Canary fingerprint carries the literal "CANARY" where the Android
+            // release goes, which no app can read as a version. Keep a numeric
+            // release instead, so Build.VERSION.RELEASE and the staged build
+            // description do not inherit that word.
+            if ("VERSION.RELEASE".equals(keys[i])) {
+                val = releaseFromFingerprint(fields, val);
+                if (val == null) continue;
             }
+            fields.put(keys[i], val);
         }
+    }
+
+    /**
+     * Android release to report for a fingerprint
+     * ({@code brand/product/device:release/id/...}). A Canary fingerprint carries
+     * the literal "CANARY" where the release goes, which no app can read as a
+     * version. That case keeps an explicit numeric release from the profile, or
+     * this ROM's own release. Null when there is neither.
+     */
+    private static String releaseFromFingerprint(Map<String, String> fields, String release) {
+        if (!"CANARY".equalsIgnoreCase(release)) {
+            return release;
+        }
+        String configured = fields.get("VERSION.RELEASE");
+        if (!TextUtils.isEmpty(configured) && !"CANARY".equalsIgnoreCase(configured)) {
+            return configured;
+        }
+        final String own = Build.VERSION.RELEASE;
+        if (TextUtils.isEmpty(own) || "CANARY".equalsIgnoreCase(own)) {
+            return null;
+        }
+        return own;
     }
 
     /**
