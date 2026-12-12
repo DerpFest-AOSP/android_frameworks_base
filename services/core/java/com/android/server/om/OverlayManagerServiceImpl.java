@@ -224,9 +224,15 @@ final class OverlayManagerServiceImpl {
             }
         }
 
-        // Update the state of all fabricated overlays, and initialize fabricated overlays in the
-        // new user.
-        for (final FabricatedOverlayInfo info : getFabricatedOverlayInfos()) {
+        // idmap2d only lists fabricated overlays that are still files in
+        // /data/resource-cache. Drop registrations for the rest before re-registering,
+        // and reuse this one scan for both steps. An OTA wipes the cache but not the
+        // overlay settings, and the stale path is then preloaded by every process.
+        final List<FabricatedOverlayInfo> fabricatedInfos =
+                mIdmapManager.getFabricatedOverlayInfos();
+        CollectionUtils.addAll(updatedTargets,
+                removeFabricatedOverlaysWithMissingFiles(fabricatedInfos, newUserId));
+        for (final FabricatedOverlayInfo info : getFabricatedOverlayInfos(fabricatedInfos)) {
             try {
                 CollectionUtils.addAll(updatedTargets, registerFabricatedOverlay(
                         info, newUserId));
@@ -235,9 +241,6 @@ final class OverlayManagerServiceImpl {
                         + "' for user " + newUserId + "", e);
             }
         }
-        // /data/resource-cache is wiped on OTA, but fabricated overlay settings are not.
-        // Drop registrations whose files are gone so processes stop preloading them.
-        removeFabricatedOverlaysWithMissingFiles(newUserId, updatedTargets);
 
         // Collect all of the categories in which we have at least one overlay enabled.
         final ArraySet<String> enabledCategories = new ArraySet<>();
@@ -708,24 +711,43 @@ final class OverlayManagerServiceImpl {
 
     /**
      * Removes fabricated overlays whose absolute base path no longer exists.
-     * Non-absolute paths are left alone so in-memory test doubles are not treated as missing.
+     * Paths idmap2d still reports are kept, so a failed stat cannot drop a file it just
+     * enumerated. Non-absolute paths are left alone so in-memory test doubles are not
+     * treated as missing. The idmap is removed once no user still references the path.
      */
-    private void removeFabricatedOverlaysWithMissingFiles(int userId,
-            @NonNull ArraySet<UserPackage> updatedTargets) {
+    @NonNull
+    private Set<UserPackage> removeFabricatedOverlaysWithMissingFiles(
+            @NonNull List<FabricatedOverlayInfo> available, int userId) {
+        final ArraySet<String> availablePaths = new ArraySet<>(available.size());
+        for (int i = 0, n = available.size(); i < n; i++) {
+            availablePaths.add(available.get(i).path);
+        }
         final List<OverlayInfo> missing = new ArrayList<>();
         mSettings.forEachMatching(userId, null /* overlayPackage */, null /* targetPackage */,
                 oi -> {
-                    if (oi.isFabricated() && isMissingAbsolutePath(oi.baseCodePath)) {
+                    if (oi.isFabricated()
+                            && isMissingAbsolutePath(oi.baseCodePath)
+                            && !availablePaths.contains(oi.baseCodePath)) {
                         missing.add(oi);
                     }
                 });
+        if (missing.isEmpty()) {
+            return Collections.emptySet();
+        }
+
+        final ArraySet<UserPackage> updatedTargets = new ArraySet<>();
         for (int i = 0; i < missing.size(); i++) {
             final OverlayInfo oi = missing.get(i);
             Slog.i(TAG, "Removing fabricated overlay with missing path " + oi.baseCodePath);
-            if (mSettings.remove(oi.getOverlayIdentifier(), userId)) {
-                updatedTargets.add(UserPackage.of(userId, oi.targetPackageName));
+            if (!mSettings.remove(oi.getOverlayIdentifier(), userId)) {
+                continue;
+            }
+            updatedTargets.add(UserPackage.of(userId, oi.targetPackageName));
+            if (!mSettings.getAllBaseCodePaths().contains(oi.baseCodePath)) {
+                mIdmapManager.removeIdmap(oi, userId);
             }
         }
+        return updatedTargets;
     }
 
     /** Absolute paths that are not regular files. Relative paths are not considered missing. */
@@ -734,15 +756,14 @@ final class OverlayManagerServiceImpl {
     }
 
     /**
-     * Retrieves information about the fabricated overlays still in use.
-     * @return
+     * Returns the fabricated overlays from {@code available} that settings still reference.
+     * {@code available} is the idmap2d scan, passed in so user start does not scan twice.
      */
     @NonNull
-    private List<FabricatedOverlayInfo> getFabricatedOverlayInfos() {
+    private List<FabricatedOverlayInfo> getFabricatedOverlayInfos(
+            @NonNull List<FabricatedOverlayInfo> available) {
         final Set<String> fabricatedPaths = mSettings.getAllBaseCodePaths();
-        // Filter out stale fabricated overlays.
-        final ArrayList<FabricatedOverlayInfo> infos = new ArrayList<>(
-                mIdmapManager.getFabricatedOverlayInfos());
+        final ArrayList<FabricatedOverlayInfo> infos = new ArrayList<>(available);
         infos.removeIf(info -> !fabricatedPaths.contains(info.path));
         return infos;
     }
