@@ -43,8 +43,11 @@ import com.android.systemui.plugins.ActivityStarter;
 import com.android.systemui.plugins.FalsingManager;
 import com.android.systemui.plugins.qs.QSTile.BooleanState;
 import com.android.systemui.plugins.statusbar.StatusBarStateController;
+import com.android.systemui.qs.flags.ExpandedAudioDetailedView;
 import com.android.systemui.qs.logging.QSLogger;
+import com.android.systemui.qs.panels.ui.viewmodel.DetailsViewModel;
 import com.android.systemui.qs.tileimpl.QSTileImpl;
+import com.android.systemui.qs.tiles.dialog.AudioDetailsViewModel;
 
 import javax.inject.Inject;
 
@@ -55,6 +58,8 @@ public class SoundTile extends QSTileImpl<BooleanState> {
     private boolean mListening = false;
 
     private final AudioManager mAudioManager;
+    private final DetailsViewModel mDetailsViewModel;
+    private final AudioDetailsViewModel.Factory mAudioDetailsViewModelFactory;
 
     private final BroadcastReceiver mReceiver = new BroadcastReceiver() {
         @Override
@@ -77,11 +82,15 @@ public class SoundTile extends QSTileImpl<BooleanState> {
             MetricsLogger metricsLogger,
             StatusBarStateController statusBarStateController,
             ActivityStarter activityStarter,
-            QSLogger qsLogger
+            QSLogger qsLogger,
+            DetailsViewModel detailsViewModel,
+            AudioDetailsViewModel.Factory audioDetailsViewModelFactory
     ) {
         super(host, uiEventLogger, backgroundLooper, mainHandler, falsingManager, metricsLogger,
                 statusBarStateController, activityStarter, qsLogger);
         mAudioManager = (AudioManager) mContext.getSystemService(Context.AUDIO_SERVICE);
+        mDetailsViewModel = detailsViewModel;
+        mAudioDetailsViewModelFactory = audioDetailsViewModelFactory;
     }
 
     @Override
@@ -129,6 +138,13 @@ public class SoundTile extends QSTileImpl<BooleanState> {
 
     @Override
     protected void handleLongClick(@Nullable Expandable expandable) {
+        // The side volume dialog is suppressed while Quick Settings is expanded, so open the
+        // in-shade volume panel. Fall back to the dialog when that panel is unavailable.
+        if (ExpandedAudioDetailedView.isEnabled()) {
+            mUiHandler.post(() -> mDetailsViewModel.onVolumeSettingsButtonClicked(
+                    mAudioDetailsViewModelFactory.create()));
+            return;
+        }
         mAudioManager.adjustVolume(AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI);
     }
 
@@ -145,6 +161,7 @@ public class SoundTile extends QSTileImpl<BooleanState> {
     @Override
     protected void handleUpdateState(BooleanState state, Object arg) {
         state.label = getTileLabel();
+        state.handlesLongClick = true;
         if (mAudioManager == null) {
             return;
         }
