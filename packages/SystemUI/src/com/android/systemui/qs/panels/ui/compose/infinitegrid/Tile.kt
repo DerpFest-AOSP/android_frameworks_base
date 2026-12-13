@@ -44,6 +44,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Arrangement.spacedBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -70,6 +72,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateMeasurement
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -80,7 +88,9 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.trace
@@ -252,10 +262,21 @@ fun ContentScope.Tile(
         val iconShapeKey = rememberQSTileIconShapeKey()
         val labelHide = classicStyle && rememberQSTileLabelHide()
         val tileAnimationStyle = rememberQSTileAnimationStyle()
-        val tileHeight = if ((classicStyle && !labelHide) || shapes) TileHeight + 8.dp else TileHeight
-
         val shapeMode = rememberTileShapeMode()
         val wantCircle = shapeMode == 3 && iconOnly && tileStyle == QsTileStyle.STOCK
+        // Classic, shapes, and icon-only tiles are capped to their cell width so they stay square
+        // (or circular) in dense grids. Large tiles keep the fixed height.
+        val compactTile = iconGrid || iconOnly
+        val labeledClassicIconBox = TileHeight - 8.dp
+        val maxIconBox =
+            when {
+                classicStyle && !labelHide -> labeledClassicIconBox
+                shapes -> TileHeight + 8.dp
+                else -> TileHeight
+            }
+        // Keeps the previous classic row height: icon box plus the label under it.
+        val labelExtra =
+            if (classicStyle && !labelHide) (TileHeight + 8.dp) - labeledClassicIconBox else 0.dp
         val active = uiState.visualState == STATE_ACTIVE
         val accent =
             if (gradientEnabled && active && tileStyle != QsTileStyle.STOCK) gradientColors.end
@@ -392,9 +413,16 @@ fun ContentScope.Tile(
                         .sysuiResTag("tile_expandable")
                         .fillMaxWidth()
                         .tileToggleAnimation(uiState.visualState, tileAnimationStyle)
-                        // Pin height for circle/classic; otherwise QQS max-height stretches rows.
-                        .thenIf(iconGrid || wantCircle) { Modifier.height(tileHeight) }
-                        .thenIf(dualShadeMotion == null) {
+                        .then(
+                            if (compactTile) {
+                                Modifier.compactTileHeight(maxIconBox, labelExtra)
+                            } else {
+                                Modifier
+                            }
+                        )
+                        // Compact tiles bounce their content instead, so they keep their aspect
+                        // ratio and don't resize their neighbors.
+                        .thenIf(dualShadeMotion == null && !compactTile) {
                             Modifier.bounceable(
                                 currentBounceableInfo.bounceable,
                                 currentBounceableInfo.previousTile,
@@ -434,9 +462,14 @@ fun ContentScope.Tile(
                         }
                         .takeIf { !useLongClickToSettings || uiState.handlesSettingsClick }
 
-                // Bounce the tile's container if it is toggleable and is not a large
-                // dual target tile. These don't toggle on main click.
-                val bounceContainer = uiState.isToggleable && (iconOnly || !isDualTarget)
+                // Bounce the tile's container if it is a toggleable large tile that is not dual
+                // target (these don't toggle on main click) and has room to grow. Compact tiles
+                // always bounce their content.
+                val bounceContainer =
+                    !compactTile &&
+                        uiState.isToggleable &&
+                        !isDualTarget &&
+                        currentBounceableInfo.canBounceContainer
                 val click: (() -> Unit)? = onClick@{
                     if (!isClickable || !tileActionsAllowed()) return@onClick
 
@@ -462,7 +495,10 @@ fun ContentScope.Tile(
                         // Bounce the content of the tile if we're not animating the
                         // container. Dual-shade motion uses its own press scale instead.
                         if (!bounceContainer && dualShadeMotion == null) {
-                            currentBounceableInfo.bounceable.animateContentBounce(iconOnly)
+                            // Classic tiles only render the icon bounce (no text bounce).
+                            currentBounceableInfo.bounceable.animateContentBounce(
+                                iconOnly || classicStyle
+                            )
                         }
                     }
                     if (uiState.isToggleable && iconOnly) {
@@ -497,11 +533,17 @@ fun ContentScope.Tile(
                     // outer expandable container was made transparent/unrounded above, so this is
                     // the only visible/clickable surface for the tile. Classic tiles paint their
                     // own badge in [ClassicTileContent], so the container stays undecorated.
-                    Box(Modifier.fillMaxWidth().height(tileHeight)) {
+                    Box(Modifier.fillMaxSize()) {
                         Box(
                             modifier =
-                                Modifier.size(tileHeight)
-                                    .align(Alignment.Center)
+                                Modifier.thenIf(classicStyle) {
+                                    Modifier.fillMaxSize().align(Alignment.TopCenter)
+                                }
+                                    .thenIf(!classicStyle) {
+                                        Modifier.fillMaxHeight()
+                                            .aspectRatio(1f, matchHeightConstraintsFirst = true)
+                                            .align(Alignment.Center)
+                                    }
                                     .thenIf(wantCircle) {
                                         Modifier.clip(CircleShape)
                                             .then(
@@ -650,6 +692,42 @@ fun ContentScope.Tile(
                 }
             }
         }
+    }
+}
+
+/**
+ * Sets the height of a compact tile to its icon box size, capped by the incoming width so that the
+ * icon box stays square in dense grids, plus [extraHeight] for the labels.
+ */
+private fun Modifier.compactTileHeight(maxIconBoxSize: Dp, extraHeight: Dp): Modifier =
+    this then CompactTileHeightElement(maxIconBoxSize, extraHeight)
+
+private data class CompactTileHeightElement(val maxIconBoxSize: Dp, val extraHeight: Dp) :
+    ModifierNodeElement<CompactTileHeightNode>() {
+    override fun create() = CompactTileHeightNode(maxIconBoxSize, extraHeight)
+
+    override fun update(node: CompactTileHeightNode) {
+        if (node.maxIconBoxSize != maxIconBoxSize || node.extraHeight != extraHeight) {
+            node.maxIconBoxSize = maxIconBoxSize
+            node.extraHeight = extraHeight
+            node.invalidateMeasurement()
+        }
+    }
+}
+
+private class CompactTileHeightNode(var maxIconBoxSize: Dp, var extraHeight: Dp) :
+    Modifier.Node(), LayoutModifierNode {
+    override fun MeasureScope.measure(
+        measurable: Measurable,
+        constraints: Constraints,
+    ): MeasureResult {
+        val maxBoxPx = maxIconBoxSize.roundToPx()
+        val boxPx =
+            if (constraints.hasBoundedWidth) minOf(maxBoxPx, constraints.maxWidth) else maxBoxPx
+        val height = constraints.constrainHeight(boxPx + extraHeight.roundToPx())
+        val placeable =
+            measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
+        return layout(placeable.width, placeable.height) { placeable.place(0, 0) }
     }
 }
 

@@ -33,12 +33,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.integerResource
 import androidx.compose.ui.util.fastMap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -65,6 +65,8 @@ import com.android.systemui.qs.panels.ui.compose.LocalDeferQsTileContent
 import com.android.systemui.qs.panels.ui.compose.PaginatableGridLayout
 import com.android.systemui.qs.panels.ui.compose.TileListener
 import com.android.systemui.qs.panels.ui.compose.bounceableInfo
+import com.android.systemui.qs.panels.ui.compose.qsTileColumnSpacing
+import com.android.systemui.qs.panels.ui.compose.qsTileRowSpacing
 import com.android.systemui.qs.panels.ui.viewmodel.BounceableTileViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.DetailsViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.EditModeLayoutTabViewModel
@@ -202,11 +204,12 @@ constructor(
             columns = columns,
             columnSpacing =
                 if (dualShadeMotion != null) DualShadeMotion.TileSpacing
-                else dimensionResource(R.dimen.qs_tile_margin_horizontal),
+                else qsTileColumnSpacing(columns),
             rowSpacing =
                 if (dualShadeMotion != null) DualShadeMotion.TileSpacing
-                else dimensionResource(R.dimen.qs_tile_margin_vertical),
+                else qsTileRowSpacing(columns, classicStyle),
             spans = spans,
+            verticalAlignment = Alignment.CenterVertically,
             keys = { sizedTiles[it].tile.spec },
             modifier = modifier,
         ) { spanIndex, column, isFirstInColumn, isLastInColumn ->
@@ -234,6 +237,10 @@ constructor(
                                 columns = columns,
                                 isFirstInRow = isFirstInColumn,
                                 isLastInRow = isLastInColumn,
+                                bouncesContainer = { index ->
+                                    !classicStyle &&
+                                        !iconTilesViewModel.isIconTile(sizedTiles[index].tile.spec)
+                                },
                             ),
                         detailsViewModel = detailsViewModel,
                         isVisible = listening,

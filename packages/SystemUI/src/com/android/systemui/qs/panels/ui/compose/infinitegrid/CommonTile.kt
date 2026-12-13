@@ -37,12 +37,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -210,7 +212,12 @@ fun ClassicTileContent(
     ) {
         Box(
             modifier =
-                Modifier.size(tileHeight)
+                Modifier
+                    // Keep the icon box square, shrinking it when the cell is narrower than the
+                    // default tile height (e.g. 5+ columns).
+                    .widthIn(max = tileHeight)
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
                     .thenIf(shouldFill) {
                         Modifier.clip(iconShape).drawBehind {
                             val brush = colors.backgroundBrush
