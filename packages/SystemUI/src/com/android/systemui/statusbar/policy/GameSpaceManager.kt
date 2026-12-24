@@ -45,6 +45,7 @@ class GameSpaceManager @Inject constructor(
     private val taskManager by lazy { ActivityTaskManager.getService() }
 
     private var activeGame: String? = null
+    private var stopDispatched = false
     private var isRegistered = false
 
     private val taskStackChangeListener = object : TaskStackChangeListener {
@@ -101,17 +102,20 @@ class GameSpaceManager @Inject constructor(
 
     private fun dispatchForegroundApp() {
         val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-        if (!pm.isInteractive && activeGame != null) return
-        val action = if (activeGame != null) ACTION_GAME_START else ACTION_GAME_STOP
+        val game = activeGame
+        if (!pm.isInteractive && game != null) return
+        if (game == null && stopDispatched) return
+        val action = if (game != null) ACTION_GAME_START else ACTION_GAME_STOP
         Intent(action).apply {
             setPackage(GAMESPACE_PACKAGE)
             component = ComponentName.unflattenFromString(RECEIVER_CLASS)
             putExtra(EXTRA_CALLER_NAME, context.packageName)
-            if (activeGame != null) putExtra(EXTRA_ACTIVE_GAME, activeGame)
+            if (game != null) putExtra(EXTRA_ACTIVE_GAME, game)
             addFlags(Intent.FLAG_RECEIVER_REPLACE_PENDING
                 or Intent.FLAG_RECEIVER_FOREGROUND
                 or Intent.FLAG_RECEIVER_INCLUDE_BACKGROUND)
             context.sendBroadcastAsUser(this, UserHandle.SYSTEM)
+            stopDispatched = game == null
         }
     }
 
