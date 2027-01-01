@@ -527,21 +527,36 @@ constructor(
 
     override fun scanForWifi() = scanForWifi(waitForRadio = false)
 
+    private suspend fun awaitWifiEnabled(): Boolean {
+        // Bound the wait for the first callback. Once ENABLING arrives, radioState
+        // owns the timeout and checks WifiManager if the terminal callback is lost.
+        val firstState =
+            withTimeoutOrNull(WIFI_TOGGLE_OPTIMISTIC_SCANNING_TIMEOUT_MS) {
+                radioState.first {
+                    it == WifiManager.WIFI_STATE_ENABLING || it == WifiManager.WIFI_STATE_ENABLED
+                }
+            } ?: return false
+        if (firstState == WifiManager.WIFI_STATE_ENABLED) return true
+        return radioState.first { it != WifiManager.WIFI_STATE_ENABLING } ==
+            WifiManager.WIFI_STATE_ENABLED
+    }
+
     private fun scanForWifi(waitForRadio: Boolean) {
         cancelOptimisticToggleTimeoutJobs()
         _wifiToggleState.value = WifiToggleState.Scanning
         scanForWifiTimeoutJob =
             scope.launch(bgDispatcher) {
-                withTimeoutOrNull(WIFI_TOGGLE_OPTIMISTIC_SCANNING_TIMEOUT_MS) {
-                    if (waitForRadio) isWifiEnabled.first { it }
-                    try {
-                        wifiManager.stopRestrictingAutoJoinToSubscriptionId()
-                        wifiManager.startScan()
-                    } catch (e: RuntimeException) {
-                        Log.w(TAG, "Unable to scan for Wi-Fi", e)
-                        return@withTimeoutOrNull
+                if (!waitForRadio || awaitWifiEnabled()) {
+                    withTimeoutOrNull(WIFI_TOGGLE_OPTIMISTIC_SCANNING_TIMEOUT_MS) {
+                        try {
+                            wifiManager.stopRestrictingAutoJoinToSubscriptionId()
+                            wifiManager.startScan()
+                        } catch (e: RuntimeException) {
+                            Log.w(TAG, "Unable to scan for Wi-Fi", e)
+                            return@withTimeoutOrNull
+                        }
+                        connectivityRepository.defaultConnections.first { it.isWifiDefault() }
                     }
-                    connectivityRepository.defaultConnections.first { it.isWifiDefault() }
                 }
                 _wifiToggleState.value = WifiToggleState.Normal
             }

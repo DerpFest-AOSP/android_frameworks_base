@@ -1465,12 +1465,13 @@ class WifiRepositoryImplTest : SysuiTestCase() {
         }
 
     @Test
-    fun enableWifi_missingCallback_radioAlreadyEnabled_updatesTile() =
+    fun enableWifi_missingCallback_radioAlreadyEnabled_updatesTileAndScansOnce() =
         testScope.runTest {
             collectLastValue(underTest.isWifiEnabled)
             whenever(wifiManager.setWifiEnabled(true)).thenReturn(true)
             whenever(wifiManager.wifiState).thenReturn(WifiManager.WIFI_STATE_ENABLED)
             underTest.enableWifi()
+            testScope.testScheduler.advanceTimeBy(1)
             whenever(wifiPickerTracker.wifiState).thenReturn(WifiManager.WIFI_STATE_ENABLING)
             getCallback().onWifiStateChanged()
             testScope.testScheduler.runCurrent()
@@ -1479,6 +1480,34 @@ class WifiRepositoryImplTest : SysuiTestCase() {
             testScope.testScheduler.runCurrent()
 
             assertThat(underTest.isWifiEnabled.value).isTrue()
+            verify(wifiManager).stopRestrictingAutoJoinToSubscriptionId()
+            verify(wifiManager).startScan()
+
+            whenever(wifiPickerTracker.wifiState).thenReturn(WifiManager.WIFI_STATE_ENABLED)
+            getCallback().onWifiStateChanged()
+            testScope.testScheduler.runCurrent()
+            verify(wifiManager).startScan()
+        }
+
+    @Test
+    fun enableWifi_cancelledBeforeReconciliation_doesNotScan() =
+        testScope.runTest {
+            collectLastValue(underTest.isWifiEnabled)
+            whenever(wifiManager.setWifiEnabled(true)).thenReturn(true)
+            whenever(wifiManager.wifiState).thenReturn(WifiManager.WIFI_STATE_ENABLED)
+            underTest.enableWifi()
+            testScope.testScheduler.advanceTimeBy(1)
+            whenever(wifiPickerTracker.wifiState).thenReturn(WifiManager.WIFI_STATE_ENABLING)
+            getCallback().onWifiStateChanged()
+            testScope.testScheduler.advanceTimeBy(WIFI_TOGGLE_OPTIMISTIC_SCANNING_TIMEOUT_MS - 1)
+            testScope.testScheduler.runCurrent()
+
+            underTest.pauseWifi()
+            testScope.testScheduler.advanceTimeBy(2)
+            testScope.testScheduler.runCurrent()
+
+            verify(wifiManager, never()).stopRestrictingAutoJoinToSubscriptionId()
+            verify(wifiManager, never()).startScan()
         }
 
     @Test
