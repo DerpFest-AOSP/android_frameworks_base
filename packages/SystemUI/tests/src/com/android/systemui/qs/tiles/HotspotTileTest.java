@@ -88,6 +88,16 @@ public class HotspotTileTest extends SysuiTestCase {
     private HotspotTile mTile;
     private QSTile.BooleanState mState = new QSTile.BooleanState();
 
+    private MockitoSession mTetheringSession;
+
+    private void allowHotspotStart() {
+        mTetheringSession = ExtendedMockito.mockitoSession()
+                .spyStatic(WifiEnterpriseRestrictionUtils.class)
+                .startMocking();
+        when(WifiEnterpriseRestrictionUtils.isWifiTetheringAllowed(mContext)).thenReturn(true);
+        when(mHotspotController.isHotspotSupported()).thenReturn(true);
+    }
+
     @Before
     public void setUp() throws Exception {
         mTestableLooper = TestableLooper.get(this);
@@ -117,6 +127,7 @@ public class HotspotTileTest extends SysuiTestCase {
 
     @After
     public void tearDown() {
+        if (mTetheringSession != null) mTetheringSession.finishMocking();
         mTile.destroy();
         mTestableLooper.processAllMessages();
     }
@@ -189,6 +200,7 @@ public class HotspotTileTest extends SysuiTestCase {
 
     @Test
     public void handleClick_userLocked_showsKeyguard() {
+        allowHotspotStart();
         mTile.getState().value = false;
         when(mUserManager.isUserUnlockingOrUnlocked(USER_ID)).thenReturn(false);
 
@@ -196,7 +208,9 @@ public class HotspotTileTest extends SysuiTestCase {
         verify(mActivityStarter).postQSRunnableDismissingKeyguard(mRunnableCaptor.capture());
         verify(mHotspotController, never()).setHotspotEnabled(any(Boolean.class));
 
+        when(mUserManager.isUserUnlockingOrUnlocked(USER_ID)).thenReturn(true);
         mRunnableCaptor.getValue().run();
+        mTestableLooper.processAllMessages();
         verify(mHotspotController).setHotspotEnabled(true);
     }
 
@@ -206,11 +220,29 @@ public class HotspotTileTest extends SysuiTestCase {
 
     @Test
     public void handleClick_userUnlocked_enablesHotspotDirectly() {
+        allowHotspotStart();
         mTile.getState().value = false;
         when(mUserManager.isUserUnlockingOrUnlocked(USER_ID)).thenReturn(true);
 
         mTile.handleClick(null);
         verify(mActivityStarter, never()).postQSRunnableDismissingKeyguard(any());
         verify(mHotspotController).setHotspotEnabled(true);
+    }
+
+    @Test
+    public void handleClick_stopping_showsOffAndIgnoresSecondTap() {
+        when(mHotspotController.isHotspotEnabled()).thenReturn(true);
+        mTile.handleClick(null);
+        assertThat(mTile.getState().value).isFalse();
+        mTile.handleClick(null);
+        verify(mHotspotController).setHotspotEnabled(false);
+        verify(mHotspotController, never()).setHotspotEnabled(true);
+    }
+
+    @Test
+    public void handleClick_enabling_ignoresSecondTap() {
+        when(mHotspotController.isHotspotTransient()).thenReturn(true);
+        mTile.handleClick(null);
+        verify(mHotspotController, never()).setHotspotEnabled(any(Boolean.class));
     }
 }

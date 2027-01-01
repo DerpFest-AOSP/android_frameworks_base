@@ -59,6 +59,12 @@ public class HotspotTile extends QSTileImpl<BooleanState> {
 
     private final HotspotAndDataSaverCallbacks mCallbacks = new HotspotAndDataSaverCallbacks();
     private boolean mListening;
+    // Show Off until the first stop callback, or restore the reported state on timeout.
+    private boolean mStopping;
+    private final Runnable mStopTimeout = () -> {
+        mStopping = false;
+        handleRefreshState(null);
+    };
 
     @Inject
     public HotspotTile(
@@ -91,6 +97,7 @@ public class HotspotTile extends QSTileImpl<BooleanState> {
 
     @Override
     protected void handleDestroy() {
+        mHandler.removeCallbacks(mStopTimeout);
         super.handleDestroy();
     }
 
@@ -116,23 +123,42 @@ public class HotspotTile extends QSTileImpl<BooleanState> {
 
     @Override
     protected void handleClick(@Nullable Expandable expandable) {
-        final boolean isEnabled = mState.value;
-        if (!isEnabled && mDataSaverController.isDataSaverEnabled()) {
+        if (isSwitching()) return;
+
+        if (mHotspotController.isHotspotEnabled()) {
+            mStopping = true;
+            mHandler.postDelayed(mStopTimeout, 10_000);
+            handleRefreshState(null);
+            mHotspotController.setHotspotEnabled(false);
             return;
         }
-        if (!isEnabled && !mUserManager.isUserUnlockingOrUnlocked(getCurrentTileUser())) {
-            mActivityStarter.postQSRunnableDismissingKeyguard(() -> {
-                if (mDataSaverController.isDataSaverEnabled()) {
-                    return;
+        if (mDataSaverController.isDataSaverEnabled()) return;
+        final int user = getCurrentTileUser();
+        if (mUserManager.isUserUnlockingOrUnlocked(user)) {
+            startHotspot();
+        } else {
+            mActivityStarter.postQSRunnableDismissingKeyguard(() -> mHandler.post(() -> {
+                if (user == getCurrentTileUser() && mUserManager.isUserUnlockingOrUnlocked(user)
+                        && !isSwitching() && !mHotspotController.isHotspotEnabled()
+                        && !mDataSaverController.isDataSaverEnabled()) {
+                    startHotspot();
                 }
-                refreshState(ARG_SHOW_TRANSIENT_ENABLING);
-                mHotspotController.setHotspotEnabled(true);
-            });
+            }));
+        }
+    }
+
+    private boolean isSwitching() {
+        return mStopping || mHotspotController.isHotspotTransient()
+                || mHotspotController.isHotspotDisabling();
+    }
+
+    private void startHotspot() {
+        if (!mHotspotController.isHotspotSupported()
+                || !WifiEnterpriseRestrictionUtils.isWifiTetheringAllowed(mHost.getUserContext())) {
             return;
         }
-        // Immediately enter transient enabling state when turning hotspot on.
-        refreshState(isEnabled ? null : ARG_SHOW_TRANSIENT_ENABLING);
-        mHotspotController.setHotspotEnabled(!isEnabled);
+        handleRefreshState(ARG_SHOW_TRANSIENT_ENABLING);
+        mHotspotController.setHotspotEnabled(true);
     }
 
     @Override
@@ -142,24 +168,18 @@ public class HotspotTile extends QSTileImpl<BooleanState> {
 
     @Override
     protected void handleUpdateState(BooleanState state, Object arg) {
-        final boolean transientEnabling = arg == ARG_SHOW_TRANSIENT_ENABLING;
-
-        final int numConnectedDevices;
-        final boolean isTransient = transientEnabling || mHotspotController.isHotspotTransient();
-        final boolean isDataSaverEnabled;
+        final boolean enabled = mHotspotController.isHotspotEnabled();
+        if (mStopping && !enabled) {
+            mStopping = false;
+            mHandler.removeCallbacks(mStopTimeout);
+        }
+        final boolean isTransient = !mStopping && (arg == ARG_SHOW_TRANSIENT_ENABLING
+                || mHotspotController.isHotspotTransient());
+        state.value = !mStopping && (enabled || isTransient);
+        final int numConnectedDevices = mHotspotController.getNumConnectedDevices();
+        final boolean isDataSaverEnabled = mDataSaverController.isDataSaverEnabled();
 
         checkIfRestrictionEnforcedByAdminOnly(state, UserManager.DISALLOW_CONFIG_TETHERING);
-
-        if (arg instanceof CallbackInfo) {
-            final CallbackInfo info = (CallbackInfo) arg;
-            state.value = transientEnabling || info.isHotspotEnabled;
-            numConnectedDevices = info.numConnectedDevices;
-            isDataSaverEnabled = info.isDataSaverEnabled;
-        } else {
-            state.value = transientEnabling || mHotspotController.isHotspotEnabled();
-            numConnectedDevices = mHotspotController.getNumConnectedDevices();
-            isDataSaverEnabled = mDataSaverController.isDataSaverEnabled();
-        }
 
         state.label = mContext.getString(R.string.quick_settings_hotspot_label);
         state.isTransient = isTransient;
@@ -219,19 +239,15 @@ public class HotspotTile extends QSTileImpl<BooleanState> {
      */
     private final class HotspotAndDataSaverCallbacks implements HotspotController.Callback,
             DataSaverController.Listener {
-        CallbackInfo mCallbackInfo = new CallbackInfo();
 
         @Override
         public void onDataSaverChanged(boolean isDataSaving) {
-            mCallbackInfo.isDataSaverEnabled = isDataSaving;
-            refreshState(mCallbackInfo);
+            refreshState();
         }
 
         @Override
         public void onHotspotChanged(boolean enabled, int numDevices) {
-            mCallbackInfo.isHotspotEnabled = enabled;
-            mCallbackInfo.numConnectedDevices = numDevices;
-            refreshState(mCallbackInfo);
+            refreshState();
         }
 
         @Override
@@ -240,25 +256,6 @@ public class HotspotTile extends QSTileImpl<BooleanState> {
                 Log.d(TAG, "Tile removed. Hotspot no longer available");
                 mHost.removeTile(getTileSpec());
             }
-        }
-    }
-
-    /**
-     * Holder for any hotspot state info that needs to passed from the callback to
-     * {@link #handleUpdateState(State, Object)}.
-     */
-    protected static final class CallbackInfo {
-        boolean isHotspotEnabled;
-        int numConnectedDevices;
-        boolean isDataSaverEnabled;
-
-        @Override
-        public String toString() {
-            return new StringBuilder("CallbackInfo[")
-                    .append("isHotspotEnabled=").append(isHotspotEnabled)
-                    .append(",numConnectedDevices=").append(numConnectedDevices)
-                    .append(",isDataSaverEnabled=").append(isDataSaverEnabled)
-                    .append(']').toString();
         }
     }
 }

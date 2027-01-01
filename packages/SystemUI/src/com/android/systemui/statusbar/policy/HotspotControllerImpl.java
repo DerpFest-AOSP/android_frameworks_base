@@ -61,13 +61,13 @@ public class HotspotControllerImpl implements HotspotController, WifiManager.Sof
     private final Context mContext;
     private final UserTracker mUserTracker;
 
-    private int mHotspotState;
+    private volatile int mHotspotState;
     private volatile int mNumConnectedDevices;
     // Assume tethering is available until told otherwise
     private volatile boolean mIsTetheringSupported = true;
     private final boolean mIsTetheringSupportedConfig;
     private volatile boolean mHasTetherableWifiRegexs = true;
-    private boolean mWaitingForTerminalState;
+    private volatile boolean mWaitingForTerminalState;
 
     private TetheringManager.TetheringEventCallback mTetheringCallback =
             new TetheringManager.TetheringEventCallback() {
@@ -199,6 +199,11 @@ public class HotspotControllerImpl implements HotspotController, WifiManager.Sof
     @Override
     public boolean isHotspotTransient() {
         return mWaitingForTerminalState || (mHotspotState == WifiManager.WIFI_AP_STATE_ENABLING);
+    }
+
+    @Override
+    public boolean isHotspotDisabling() {
+        return mHotspotState == WifiManager.WIFI_AP_STATE_DISABLING;
     }
 
     @Override
