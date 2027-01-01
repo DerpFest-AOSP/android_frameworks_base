@@ -508,12 +508,31 @@ constructor(
     }
 
     override fun disableWifi() {
-        wifiManager.setWifiEnabled(false)
+        if (!requestWifiEnabled(false)) return
+        pauseWifiTimeoutJob =
+            scope.launch {
+                withTimeoutOrNull(WIFI_TOGGLE_OPTIMISTIC_PAUSE_TIMEOUT_MS) {
+                    isWifiEnabled.first { !it }
+                }
+                _wifiToggleState.compareAndSet(WifiToggleState.Pausing, WifiToggleState.Normal)
+            }
     }
 
     override fun enableWifi() {
-        wifiManager.setWifiEnabled(true)
-        scanForWifi()
+        if (requestWifiEnabled(true)) scanForWifi()
+    }
+
+    private fun requestWifiEnabled(enabled: Boolean): Boolean {
+        cancelOptimisticToggleTimeoutJobs()
+        val feedback = if (enabled) WifiToggleState.Scanning else WifiToggleState.Pausing
+        _wifiToggleState.value = feedback
+        var accepted = false
+        try {
+            accepted = wifiManager.setWifiEnabled(enabled)
+            return accepted
+        } finally {
+            if (!accepted) _wifiToggleState.compareAndSet(feedback, WifiToggleState.Normal)
+        }
     }
 
     private fun logOnWifiEntriesChanged(connectedEntry: WifiEntry?) {

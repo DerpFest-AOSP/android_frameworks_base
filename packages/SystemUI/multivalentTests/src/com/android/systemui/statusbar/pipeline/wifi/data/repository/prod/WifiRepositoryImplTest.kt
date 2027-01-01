@@ -1400,6 +1400,7 @@ class WifiRepositoryImplTest : SysuiTestCase() {
         testScope.runTest {
             val toggleState by collectLastValue(underTest.wifiToggleState)
 
+            whenever(wifiManager.setWifiEnabled(true)).thenReturn(true)
             underTest.enableWifi()
 
             verify(wifiManager).setWifiEnabled(true)
@@ -1424,6 +1425,32 @@ class WifiRepositoryImplTest : SysuiTestCase() {
             whenever(wifiPickerTracker.wifiState).thenReturn(WifiManager.WIFI_STATE_DISABLED)
             getCallback().onWifiStateChanged()
 
+            assertThat(toggleState).isEqualTo(WifiToggleState.Normal)
+        }
+
+    @Test
+    fun enableWifi_rejected_clearsFeedbackWithoutScanning() =
+        testScope.runTest {
+            whenever(wifiManager.setWifiEnabled(true)).thenReturn(false)
+            underTest.enableWifi()
+            verify(wifiManager, never()).startScan()
+            assertThat(underTest.wifiToggleState.value).isEqualTo(WifiToggleState.Normal)
+        }
+
+    @Test
+    fun disableWifi_whileScanning_showsPausingUntilDisabled() =
+        testScope.runTest {
+            val toggleState by collectLastValue(underTest.wifiToggleState)
+            collectLastValue(underTest.isWifiEnabled)
+            whenever(wifiPickerTracker.wifiState).thenReturn(WifiManager.WIFI_STATE_ENABLED)
+            getCallback().onWifiStateChanged()
+            underTest.scanForWifi()
+            whenever(wifiManager.setWifiEnabled(false)).thenReturn(true)
+            underTest.disableWifi()
+            assertThat(toggleState).isEqualTo(WifiToggleState.Pausing)
+
+            whenever(wifiPickerTracker.wifiState).thenReturn(WifiManager.WIFI_STATE_DISABLED)
+            getCallback().onWifiStateChanged()
             assertThat(toggleState).isEqualTo(WifiToggleState.Normal)
         }
 

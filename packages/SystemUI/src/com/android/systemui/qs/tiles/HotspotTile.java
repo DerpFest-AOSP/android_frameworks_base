@@ -130,8 +130,12 @@ public class HotspotTile extends QSTileImpl<BooleanState> {
             });
             return;
         }
-        // Immediately enter transient enabling state when turning hotspot on.
-        refreshState(isEnabled ? null : ARG_SHOW_TRANSIENT_ENABLING);
+        if (isEnabled) {
+            refreshState();
+        } else {
+            // Already on the tile handler. Publish the animation before starting tethering.
+            handleRefreshState(ARG_SHOW_TRANSIENT_ENABLING);
+        }
         mHotspotController.setHotspotEnabled(!isEnabled);
     }
 
