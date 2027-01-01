@@ -31,7 +31,6 @@ import android.util.Log;
 
 import androidx.annotation.NonNull;
 
-import com.android.internal.util.ConcurrentUtils;
 import com.android.systemui.dagger.SysUISingleton;
 import com.android.systemui.dagger.qualifiers.Background;
 import com.android.systemui.dagger.qualifiers.Main;
@@ -42,6 +41,7 @@ import com.android.systemui.settings.UserTracker;
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import javax.inject.Inject;
 
@@ -53,6 +53,8 @@ public class HotspotControllerImpl implements HotspotController, WifiManager.Sof
 
     private static final String TAG = "HotspotController";
     private static final boolean DEBUG = Log.isLoggable(TAG, Log.DEBUG);
+
+    private static final long TOGGLE_TIMEOUT_MS = 10_000;
 
     private final ArrayList<Callback> mCallbacks = new ArrayList<>();
     private final TetheringManager mTetheringManager;
@@ -67,7 +69,9 @@ public class HotspotControllerImpl implements HotspotController, WifiManager.Sof
     private volatile boolean mIsTetheringSupported = true;
     private final boolean mIsTetheringSupportedConfig;
     private volatile boolean mHasTetherableWifiRegexs = true;
-    private volatile boolean mWaitingForTerminalState;
+    private final AtomicReference<Request> mPending = new AtomicReference<>();
+    // A queried OFF may precede the actual FAILED callback. Main handler only.
+    private boolean mAwaitingFailure;
 
     private TetheringManager.TetheringEventCallback mTetheringCallback =
             new TetheringManager.TetheringEventCallback() {
@@ -136,7 +140,7 @@ public class HotspotControllerImpl implements HotspotController, WifiManager.Sof
         pw.print("  available="); pw.println(isHotspotSupported());
         pw.print("  mHotspotState="); pw.println(stateToString(mHotspotState));
         pw.print("  mNumConnectedDevices="); pw.println(mNumConnectedDevices);
-        pw.print("  mWaitingForTerminalState="); pw.println(mWaitingForTerminalState);
+        pw.print("  mWaitingForTerminalState="); pw.println(mPending.get() != null);
     }
 
     private static String stateToString(int hotspotState) {
@@ -198,36 +202,79 @@ public class HotspotControllerImpl implements HotspotController, WifiManager.Sof
 
     @Override
     public boolean isHotspotTransient() {
-        return mWaitingForTerminalState || (mHotspotState == WifiManager.WIFI_AP_STATE_ENABLING);
+        Request request = mPending.get();
+        return request != null ? request.enable
+                : mHotspotState == WifiManager.WIFI_AP_STATE_ENABLING;
     }
 
     @Override
     public boolean isHotspotDisabling() {
-        return mHotspotState == WifiManager.WIFI_AP_STATE_DISABLING;
+        Request request = mPending.get();
+        return request != null ? !request.enable
+                : mHotspotState == WifiManager.WIFI_AP_STATE_DISABLING;
     }
 
     @Override
     public void setHotspotEnabled(boolean enabled) {
-        if (mWaitingForTerminalState) {
-            if (DEBUG) Log.d(TAG, "Ignoring setHotspotEnabled; waiting for terminal state.");
+        Request request = new Request(enabled);
+        if (isHotspotTransient() || isHotspotDisabling()
+                || !mPending.compareAndSet(null, request)) {
+            fireHotspotChangedCallback();
             return;
         }
-        if (enabled) {
-            mWaitingForTerminalState = true;
-            if (DEBUG) Log.d(TAG, "Starting tethering");
-            mTetheringManager.startTethering(new TetheringRequest.Builder(
-                    TETHERING_WIFI).setShouldShowEntitlementUi(false).build(),
-                    ConcurrentUtils.DIRECT_EXECUTOR,
-                    new TetheringManager.StartTetheringCallback() {
-                        @Override
-                        public void onTetheringFailed(final int result) {
-                            if (DEBUG) Log.d(TAG, "onTetheringFailed");
-                            maybeResetSoftApState();
-                            fireHotspotChangedCallback();
-                        }
-                    });
-        } else {
-            mTetheringManager.stopTethering(ConnectivityManager.TETHERING_WIFI);
+        mMainHandler.postDelayed(request, TOGGLE_TIMEOUT_MS);
+        try {
+            if (enabled) {
+                mTetheringManager.startTethering(new TetheringRequest.Builder(TETHERING_WIFI)
+                        .setShouldShowEntitlementUi(false).build(),
+                        new HandlerExecutor(mMainHandler), request);
+            } else {
+                mTetheringManager.stopTethering(ConnectivityManager.TETHERING_WIFI);
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Hotspot request rejected", e);
+            if (request.finish()) fireHotspotChangedCallback();
+        }
+    }
+
+    // A delayed failure or timeout must never finish a newer request.
+    private final class Request implements TetheringManager.StartTetheringCallback, Runnable {
+        final boolean enable;
+
+        Request(boolean enable) {
+            this.enable = enable;
+        }
+
+        boolean finish() {
+            if (!mPending.compareAndSet(this, null)) return false;
+            mMainHandler.removeCallbacks(this);
+            return true;
+        }
+
+        @Override
+        public void onTetheringFailed(int result) {
+            if (mPending.get() != this) return;
+            mMainHandler.removeCallbacks(this);
+            run();
+        }
+
+        @Override
+        public void run() {
+            if (mPending.get() != this) return;
+            // The tile may have stopped listening before the terminal callback.
+            int state;
+            try {
+                state = mWifiManager.getWifiApState();
+            } catch (RuntimeException e) {
+                Log.w(TAG, "Could not read hotspot state", e);
+                state = enable ? WifiManager.WIFI_AP_STATE_DISABLED
+                        : WifiManager.WIFI_AP_STATE_ENABLED;
+            }
+            updateState(state, true);
+            if (mPending.get() == this) {
+                // A real transition is still in progress. Never start a second one.
+                mMainHandler.postDelayed(this, TOGGLE_TIMEOUT_MS);
+            }
         }
     }
 
@@ -266,10 +313,30 @@ public class HotspotControllerImpl implements HotspotController, WifiManager.Sof
 
     @Override
     public void onStateChanged(int state, int failureReason) {
-        // Update internal hotspot state for tracking before using any enabled/callback methods.
-        mHotspotState = state;
+        updateState(state, false);
+    }
 
-        maybeResetSoftApState();
+    private void updateState(int state, boolean fromQuery) {
+        Request request = mPending.get();
+        // Registering a listener can deliver the previous state just after a tap.
+        if (!fromQuery && request != null && state == mHotspotState
+                && state == (request.enable ? WifiManager.WIFI_AP_STATE_DISABLED
+                        : WifiManager.WIFI_AP_STATE_ENABLED)) {
+            return;
+        }
+        mHotspotState = state;
+        boolean switching = state == WifiManager.WIFI_AP_STATE_ENABLING
+                || state == WifiManager.WIFI_AP_STATE_DISABLING;
+        if (!switching && request != null) request.finish();
+        boolean ownStart = request != null ? request.enable : mAwaitingFailure;
+        mAwaitingFailure = fromQuery && ownStart && state == WifiManager.WIFI_AP_STATE_DISABLED;
+        if (ownStart && state == WifiManager.WIFI_AP_STATE_FAILED) {
+            try {
+                mTetheringManager.stopTethering(ConnectivityManager.TETHERING_WIFI);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "Failed to reset hotspot", e);
+            }
+        }
         if (!isHotspotEnabled()) {
             // Reset num devices if the hotspot is no longer enabled so we don't get ghost
             // counters.
@@ -277,26 +344,6 @@ public class HotspotControllerImpl implements HotspotController, WifiManager.Sof
         }
 
         fireHotspotChangedCallback();
-    }
-
-    private void maybeResetSoftApState() {
-        if (!mWaitingForTerminalState) {
-            return; // Only reset soft AP state if enabled from this controller.
-        }
-        switch (mHotspotState) {
-            case WifiManager.WIFI_AP_STATE_FAILED:
-                // TODO(b/110697252): must be called to reset soft ap state after failure
-                mTetheringManager.stopTethering(ConnectivityManager.TETHERING_WIFI);
-                // Fall through
-            case WifiManager.WIFI_AP_STATE_ENABLED:
-            case WifiManager.WIFI_AP_STATE_DISABLED:
-                mWaitingForTerminalState = false;
-                break;
-            case WifiManager.WIFI_AP_STATE_ENABLING:
-            case WifiManager.WIFI_AP_STATE_DISABLING:
-            default:
-                break;
-        }
     }
 
     @Override

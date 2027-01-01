@@ -22,6 +22,7 @@ import android.net.wifi.ScanResult
 import android.net.wifi.WifiManager
 import android.os.UserHandle
 import android.telephony.SubscriptionManager
+import android.util.Log
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -491,18 +492,24 @@ constructor(
             }
     }
 
-    override fun scanForWifi() {
+    override fun scanForWifi() = scanForWifi(waitForRadio = false)
+
+    private fun scanForWifi(waitForRadio: Boolean) {
         cancelOptimisticToggleTimeoutJobs()
         _wifiToggleState.value = WifiToggleState.Scanning
-        wifiManager.stopRestrictingAutoJoinToSubscriptionId()
-        wifiManager.startScan()
         scanForWifiTimeoutJob =
-            scope.launch {
+            scope.launch(bgDispatcher) {
                 withTimeoutOrNull(WIFI_TOGGLE_OPTIMISTIC_SCANNING_TIMEOUT_MS) {
-                    // Wait until wifi is connected and default
+                    if (waitForRadio) isWifiEnabled.first { it }
+                    try {
+                        wifiManager.stopRestrictingAutoJoinToSubscriptionId()
+                        wifiManager.startScan()
+                    } catch (e: RuntimeException) {
+                        Log.w(TAG, "Unable to scan for Wi-Fi", e)
+                        return@withTimeoutOrNull
+                    }
                     connectivityRepository.defaultConnections.first { it.isWifiDefault() }
                 }
-                // Toggle is back to Normal
                 _wifiToggleState.value = WifiToggleState.Normal
             }
     }
@@ -512,25 +519,34 @@ constructor(
     override fun enableWifi() = setWifiEnabled(true)
 
     private fun setWifiEnabled(enabled: Boolean) {
+        val state = wifiPickerTrackerInfo.value.state
+        if (state == WifiManager.WIFI_STATE_ENABLING || state == WifiManager.WIFI_STATE_DISABLING) {
+            return
+        }
         cancelOptimisticToggleTimeoutJobs()
         _wifiToggleState.value = if (enabled) WifiToggleState.Scanning else WifiToggleState.Pausing
-        if (!wifiManager.setWifiEnabled(enabled)) {
+        val accepted = try {
+            wifiManager.setWifiEnabled(enabled)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Wi-Fi toggle rejected", e)
+            false
+        }
+        if (!accepted) {
             _wifiToggleState.value = WifiToggleState.Normal
             return
         }
-        if (enabled) wifiManager.stopRestrictingAutoJoinToSubscriptionId()
 
-        // Finish the tile transition when the radio changes, even without a connection.
-        val timeout =
-            if (enabled) WIFI_TOGGLE_OPTIMISTIC_SCANNING_TIMEOUT_MS
-            else WIFI_TOGGLE_OPTIMISTIC_PAUSE_TIMEOUT_MS
-        val job =
-            scope.launch(bgDispatcher) {
-                val observed = withTimeoutOrNull(timeout) { isWifiEnabled.first { it == enabled } }
-                _wifiToggleState.value = WifiToggleState.Normal
-                if (observed == true) wifiManager.startScan()
-            }
-        if (enabled) scanForWifiTimeoutJob = job else pauseWifiTimeoutJob = job
+        if (enabled) {
+            scanForWifi(waitForRadio = true)
+        } else {
+            pauseWifiTimeoutJob =
+                scope.launch {
+                    withTimeoutOrNull(WIFI_TOGGLE_OPTIMISTIC_PAUSE_TIMEOUT_MS) {
+                        isWifiEnabled.first { !it }
+                    }
+                    _wifiToggleState.value = WifiToggleState.Normal
+                }
+        }
     }
 
     private fun logOnWifiEntriesChanged(connectedEntry: WifiEntry?) {

@@ -23,6 +23,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -199,5 +200,55 @@ public class HotspotControllerImplTest extends SysuiTestCase {
 
         verifyNoMoreInteractions(mTetheringManager);
         assertFalse(controller.isHotspotSupported());
+    }
+
+    @Test
+    public void missingCallback_reconcilesStateAndAllowsRetry() {
+        when(mWifiManager.getWifiApState()).thenReturn(WifiManager.WIFI_AP_STATE_DISABLED);
+        mController.setHotspotEnabled(true);
+        ArgumentCaptor<TetheringManager.StartTetheringCallback> first =
+                ArgumentCaptor.forClass(TetheringManager.StartTetheringCallback.class);
+        verify(mTetheringManager).startTethering(
+                any(TetheringManager.TetheringRequest.class), any(), first.capture());
+
+        mLooper.moveTimeForward(10_001);
+        mLooper.processAllMessages();
+        assertFalse(mController.isHotspotTransient());
+
+        mController.setHotspotEnabled(true);
+        first.getValue().onTetheringFailed(TetheringManager.TETHER_ERROR_UNSUPPORTED);
+        assertTrue(mController.isHotspotTransient());
+        verify(mTetheringManager, times(2)).startTethering(
+                any(TetheringManager.TetheringRequest.class), any(), any());
+    }
+
+    @Test
+    public void startException_allowsRetry() {
+        doThrow(new SecurityException()).doNothing().when(mTetheringManager)
+                .startTethering(any(TetheringManager.TetheringRequest.class), any(), any());
+        mController.setHotspotEnabled(true);
+        assertFalse(mController.isHotspotTransient());
+        mController.setHotspotEnabled(true);
+        assertTrue(mController.isHotspotTransient());
+    }
+
+    @Test
+    public void stopException_restoresEnabledState() {
+        mController.onStateChanged(WifiManager.WIFI_AP_STATE_ENABLED, 0);
+        doThrow(new IllegalStateException()).when(mTetheringManager).stopTethering(anyInt());
+        mController.setHotspotEnabled(false);
+        assertFalse(mController.isHotspotDisabling());
+        assertTrue(mController.isHotspotEnabled());
+    }
+
+    @Test
+    public void failedAfterTimeout_resetsOnlyOnce() {
+        when(mWifiManager.getWifiApState()).thenReturn(WifiManager.WIFI_AP_STATE_DISABLED);
+        mController.setHotspotEnabled(true);
+        mLooper.moveTimeForward(10_001);
+        mLooper.processAllMessages();
+        mController.onStateChanged(WifiManager.WIFI_AP_STATE_FAILED, 0);
+        mController.onStateChanged(WifiManager.WIFI_AP_STATE_FAILED, 0);
+        verify(mTetheringManager).stopTethering(TetheringManager.TETHERING_WIFI);
     }
 }

@@ -1396,6 +1396,32 @@ class WifiRepositoryImplTest : SysuiTestCase() {
         }
 
     @Test
+    fun enableWifi_exception_allowsRetry() =
+        testScope.runTest {
+            whenever(wifiManager.setWifiEnabled(true))
+                .thenThrow(SecurityException())
+                .thenReturn(true)
+
+            underTest.enableWifi()
+            assertThat(underTest.wifiToggleState.value).isEqualTo(WifiToggleState.Normal)
+            underTest.enableWifi()
+            assertThat(underTest.wifiToggleState.value).isEqualTo(WifiToggleState.Scanning)
+        }
+
+    @Test
+    fun enableWifi_whileDisabling_ignoresTap() =
+        testScope.runTest {
+            collectLastValue(underTest.isWifiEnabled)
+            whenever(wifiPickerTracker.wifiState).thenReturn(WifiManager.WIFI_STATE_DISABLING)
+            getCallback().onWifiStateChanged()
+            testScope.testScheduler.runCurrent()
+
+            underTest.enableWifi()
+
+            verify(wifiManager, never()).setWifiEnabled(true)
+        }
+
+    @Test
     fun enableWifi_rejected_doesNotStartScanning() =
         testScope.runTest {
             whenever(wifiManager.setWifiEnabled(true)).thenReturn(false)
@@ -1436,7 +1462,7 @@ class WifiRepositoryImplTest : SysuiTestCase() {
             testScope.testScheduler.runCurrent()
 
             verify(wifiManager).setWifiEnabled(true)
-            verify(wifiManager).stopRestrictingAutoJoinToSubscriptionId()
+            verify(wifiManager, never()).stopRestrictingAutoJoinToSubscriptionId()
             verify(wifiManager, never()).startScan()
             assertThat(toggleState).isEqualTo(WifiToggleState.Scanning)
 
@@ -1445,8 +1471,14 @@ class WifiRepositoryImplTest : SysuiTestCase() {
             getCallback().onWifiStateChanged()
             testScope.testScheduler.runCurrent()
 
+            verify(wifiManager).stopRestrictingAutoJoinToSubscriptionId()
             verify(wifiManager).startScan()
-            assertThat(toggleState).isEqualTo(WifiToggleState.Normal)
+            assertThat(toggleState).isEqualTo(WifiToggleState.Scanning)
+
+            whenever(wifiManager.setWifiEnabled(false)).thenReturn(true)
+            underTest.disableWifi()
+            verify(wifiManager).setWifiEnabled(false)
+            assertThat(toggleState).isEqualTo(WifiToggleState.Pausing)
         }
 
     @Test

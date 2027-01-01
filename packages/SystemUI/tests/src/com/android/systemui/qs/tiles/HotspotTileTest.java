@@ -234,6 +234,7 @@ public class HotspotTileTest extends SysuiTestCase {
         when(mHotspotController.isHotspotEnabled()).thenReturn(true);
         mTile.handleClick(null);
         assertThat(mTile.getState().value).isFalse();
+        when(mHotspotController.isHotspotDisabling()).thenReturn(true);
         mTile.handleClick(null);
         verify(mHotspotController).setHotspotEnabled(false);
         verify(mHotspotController, never()).setHotspotEnabled(true);

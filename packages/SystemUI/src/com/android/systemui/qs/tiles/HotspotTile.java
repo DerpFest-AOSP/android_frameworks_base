@@ -59,12 +59,7 @@ public class HotspotTile extends QSTileImpl<BooleanState> {
 
     private final HotspotAndDataSaverCallbacks mCallbacks = new HotspotAndDataSaverCallbacks();
     private boolean mListening;
-    // Show Off until the first stop callback, or restore the reported state on timeout.
-    private boolean mStopping;
-    private final Runnable mStopTimeout = () -> {
-        mStopping = false;
-        handleRefreshState(null);
-    };
+    private static final Object ARG_SHOW_DISABLING = new Object();
 
     @Inject
     public HotspotTile(
@@ -96,12 +91,6 @@ public class HotspotTile extends QSTileImpl<BooleanState> {
     }
 
     @Override
-    protected void handleDestroy() {
-        mHandler.removeCallbacks(mStopTimeout);
-        super.handleDestroy();
-    }
-
-    @Override
     public void handleSetListening(boolean listening) {
         super.handleSetListening(listening);
         if (mListening == listening) return;
@@ -126,9 +115,7 @@ public class HotspotTile extends QSTileImpl<BooleanState> {
         if (isSwitching()) return;
 
         if (mHotspotController.isHotspotEnabled()) {
-            mStopping = true;
-            mHandler.postDelayed(mStopTimeout, 10_000);
-            handleRefreshState(null);
+            handleRefreshState(ARG_SHOW_DISABLING);
             mHotspotController.setHotspotEnabled(false);
             return;
         }
@@ -148,7 +135,7 @@ public class HotspotTile extends QSTileImpl<BooleanState> {
     }
 
     private boolean isSwitching() {
-        return mStopping || mHotspotController.isHotspotTransient()
+        return mHotspotController.isHotspotTransient()
                 || mHotspotController.isHotspotDisabling();
     }
 
@@ -168,14 +155,11 @@ public class HotspotTile extends QSTileImpl<BooleanState> {
 
     @Override
     protected void handleUpdateState(BooleanState state, Object arg) {
-        final boolean enabled = mHotspotController.isHotspotEnabled();
-        if (mStopping && !enabled) {
-            mStopping = false;
-            mHandler.removeCallbacks(mStopTimeout);
-        }
-        final boolean isTransient = !mStopping && (arg == ARG_SHOW_TRANSIENT_ENABLING
+        final boolean stopping = arg == ARG_SHOW_DISABLING
+                || mHotspotController.isHotspotDisabling();
+        final boolean isTransient = !stopping && (arg == ARG_SHOW_TRANSIENT_ENABLING
                 || mHotspotController.isHotspotTransient());
-        state.value = !mStopping && (enabled || isTransient);
+        state.value = !stopping && (isTransient || mHotspotController.isHotspotEnabled());
         final int numConnectedDevices = mHotspotController.getNumConnectedDevices();
         final boolean isDataSaverEnabled = mDataSaverController.isDataSaverEnabled();
 
