@@ -1396,16 +1396,57 @@ class WifiRepositoryImplTest : SysuiTestCase() {
         }
 
     @Test
-    fun enableWifi_enablesWifiAndScans() =
+    fun enableWifi_rejected_doesNotStartScanning() =
         testScope.runTest {
-            val toggleState by collectLastValue(underTest.wifiToggleState)
+            whenever(wifiManager.setWifiEnabled(true)).thenReturn(false)
 
             underTest.enableWifi()
+            testScope.testScheduler.runCurrent()
+
+            assertThat(underTest.wifiToggleState.value).isEqualTo(WifiToggleState.Normal)
+            verify(wifiManager, never()).stopRestrictingAutoJoinToSubscriptionId()
+            verify(wifiManager, never()).startScan()
+        }
+
+    @Test
+    fun disableWifi_missingCallback_returnsToReportedState() =
+        testScope.runTest {
+            collectLastValue(underTest.isWifiEnabled)
+            whenever(wifiPickerTracker.wifiState).thenReturn(WifiManager.WIFI_STATE_ENABLED)
+            getCallback().onWifiStateChanged()
+            whenever(wifiManager.setWifiEnabled(false)).thenReturn(true)
+
+            underTest.disableWifi()
+            assertThat(underTest.wifiToggleState.value).isEqualTo(WifiToggleState.Pausing)
+            testScope.testScheduler.advanceTimeBy(WIFI_TOGGLE_OPTIMISTIC_PAUSE_TIMEOUT_MS)
+            testScope.testScheduler.runCurrent()
+
+            assertThat(underTest.wifiToggleState.value).isEqualTo(WifiToggleState.Normal)
+            assertThat(underTest.isWifiEnabled.value).isTrue()
+        }
+
+    @Test
+    fun enableWifi_scansOnlyAfterWifiEnabled() =
+        testScope.runTest {
+            whenever(wifiManager.setWifiEnabled(true)).thenReturn(true)
+            val toggleState by collectLastValue(underTest.wifiToggleState)
+            collectLastValue(underTest.isWifiEnabled)
+
+            underTest.enableWifi()
+            testScope.testScheduler.runCurrent()
 
             verify(wifiManager).setWifiEnabled(true)
             verify(wifiManager).stopRestrictingAutoJoinToSubscriptionId()
-            verify(wifiManager).startScan()
+            verify(wifiManager, never()).startScan()
             assertThat(toggleState).isEqualTo(WifiToggleState.Scanning)
+
+            whenever(wifiPickerTracker.wifiState)
+                .thenReturn(WifiManager.WIFI_STATE_ENABLED)
+            getCallback().onWifiStateChanged()
+            testScope.testScheduler.runCurrent()
+
+            verify(wifiManager).startScan()
+            assertThat(toggleState).isEqualTo(WifiToggleState.Normal)
         }
 
     @Test

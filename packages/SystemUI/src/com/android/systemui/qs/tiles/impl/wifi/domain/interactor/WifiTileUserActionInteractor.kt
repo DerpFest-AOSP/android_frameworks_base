@@ -78,7 +78,12 @@ constructor(
     }
 
     fun handleSecondaryClick(expandable: Expandable?) {
-        if (!wifiRepository.isWifiEnabled.value) {
+        val enabled = wifiRepository.isWifiEnabled.value
+        val state = wifiRepository.wifiToggleState.value
+        // A scan on an already enabled radio should not block turning Wi-Fi off.
+        if (enabled && state == WifiToggleState.Pausing) return
+        if (!enabled && state == WifiToggleState.Scanning) return
+        if (!enabled) {
             wifiRepository.enableWifi()
         } else {
             wifiRepository.disableWifi()

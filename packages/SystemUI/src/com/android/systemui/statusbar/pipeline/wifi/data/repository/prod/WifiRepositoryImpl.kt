@@ -507,13 +507,30 @@ constructor(
             }
     }
 
-    override fun disableWifi() {
-        wifiManager.setWifiEnabled(false)
-    }
+    override fun disableWifi() = setWifiEnabled(false)
 
-    override fun enableWifi() {
-        wifiManager.setWifiEnabled(true)
-        scanForWifi()
+    override fun enableWifi() = setWifiEnabled(true)
+
+    private fun setWifiEnabled(enabled: Boolean) {
+        cancelOptimisticToggleTimeoutJobs()
+        _wifiToggleState.value = if (enabled) WifiToggleState.Scanning else WifiToggleState.Pausing
+        if (!wifiManager.setWifiEnabled(enabled)) {
+            _wifiToggleState.value = WifiToggleState.Normal
+            return
+        }
+        if (enabled) wifiManager.stopRestrictingAutoJoinToSubscriptionId()
+
+        // Finish the tile transition when the radio changes, even without a connection.
+        val timeout =
+            if (enabled) WIFI_TOGGLE_OPTIMISTIC_SCANNING_TIMEOUT_MS
+            else WIFI_TOGGLE_OPTIMISTIC_PAUSE_TIMEOUT_MS
+        val job =
+            scope.launch(bgDispatcher) {
+                val observed = withTimeoutOrNull(timeout) { isWifiEnabled.first { it == enabled } }
+                _wifiToggleState.value = WifiToggleState.Normal
+                if (observed == true) wifiManager.startScan()
+            }
+        if (enabled) scanForWifiTimeoutJob = job else pauseWifiTimeoutJob = job
     }
 
     private fun logOnWifiEntriesChanged(connectedEntry: WifiEntry?) {
