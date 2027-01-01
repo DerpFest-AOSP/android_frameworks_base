@@ -69,6 +69,7 @@ import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.reset
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 
@@ -1419,6 +1420,65 @@ class WifiRepositoryImplTest : SysuiTestCase() {
             underTest.enableWifi()
 
             verify(wifiManager, never()).setWifiEnabled(true)
+        }
+
+    @Test
+    fun enableWifi_missingEnabledCallback_allowsRetry() =
+        testScope.runTest {
+            collectLastValue(underTest.isWifiEnabled)
+            whenever(wifiManager.setWifiEnabled(true)).thenReturn(true)
+            whenever(wifiManager.wifiState).thenReturn(WifiManager.WIFI_STATE_DISABLED)
+            underTest.enableWifi()
+            whenever(wifiPickerTracker.wifiState).thenReturn(WifiManager.WIFI_STATE_ENABLING)
+            getCallback().onWifiStateChanged()
+            testScope.testScheduler.runCurrent()
+            underTest.enableWifi()
+            verify(wifiManager).setWifiEnabled(true)
+
+            testScope.testScheduler.advanceTimeBy(WIFI_TOGGLE_OPTIMISTIC_SCANNING_TIMEOUT_MS)
+            testScope.testScheduler.runCurrent()
+            underTest.enableWifi()
+
+            verify(wifiManager, times(2)).setWifiEnabled(true)
+            verify(wifiManager, never()).startScan()
+        }
+
+    @Test
+    fun disableWifi_missingDisabledCallback_allowsNextEnable() =
+        testScope.runTest {
+            collectLastValue(underTest.isWifiEnabled)
+            whenever(wifiPickerTracker.wifiState).thenReturn(WifiManager.WIFI_STATE_ENABLED)
+            getCallback().onWifiStateChanged()
+            testScope.testScheduler.runCurrent()
+            whenever(wifiManager.setWifiEnabled(false)).thenReturn(true)
+            whenever(wifiManager.wifiState).thenReturn(WifiManager.WIFI_STATE_DISABLED)
+            underTest.disableWifi()
+            whenever(wifiPickerTracker.wifiState).thenReturn(WifiManager.WIFI_STATE_DISABLING)
+            getCallback().onWifiStateChanged()
+            testScope.testScheduler.runCurrent()
+
+            testScope.testScheduler.advanceTimeBy(WIFI_TOGGLE_OPTIMISTIC_PAUSE_TIMEOUT_MS)
+            testScope.testScheduler.runCurrent()
+            underTest.enableWifi()
+
+            verify(wifiManager).setWifiEnabled(true)
+        }
+
+    @Test
+    fun enableWifi_missingCallback_radioAlreadyEnabled_updatesTile() =
+        testScope.runTest {
+            collectLastValue(underTest.isWifiEnabled)
+            whenever(wifiManager.setWifiEnabled(true)).thenReturn(true)
+            whenever(wifiManager.wifiState).thenReturn(WifiManager.WIFI_STATE_ENABLED)
+            underTest.enableWifi()
+            whenever(wifiPickerTracker.wifiState).thenReturn(WifiManager.WIFI_STATE_ENABLING)
+            getCallback().onWifiStateChanged()
+            testScope.testScheduler.runCurrent()
+
+            testScope.testScheduler.advanceTimeBy(WIFI_TOGGLE_OPTIMISTIC_SCANNING_TIMEOUT_MS)
+            testScope.testScheduler.runCurrent()
+
+            assertThat(underTest.isWifiEnabled.value).isTrue()
         }
 
     @Test

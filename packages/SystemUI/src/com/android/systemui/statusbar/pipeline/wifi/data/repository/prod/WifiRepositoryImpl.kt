@@ -65,6 +65,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -77,7 +78,9 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -320,9 +323,39 @@ constructor(
     private val _wifiToggleState = MutableStateFlow<WifiToggleState>(WifiToggleState.Normal)
     override val wifiToggleState: StateFlow<WifiToggleState> = _wifiToggleState.asStateFlow()
 
-    override val isWifiEnabled: StateFlow<Boolean> =
+    // Bound transitional snapshots. A new radio state cancels the pending check.
+    private val radioState =
         wifiPickerTrackerInfo
-            .map { it.state == WifiManager.WIFI_STATE_ENABLED }
+            .map { it.state }
+            .distinctUntilChanged()
+            .transformLatest { state ->
+                emit(state)
+                when (state) {
+                    WifiManager.WIFI_STATE_ENABLING ->
+                        delay(WIFI_TOGGLE_OPTIMISTIC_SCANNING_TIMEOUT_MS)
+                    WifiManager.WIFI_STATE_DISABLING ->
+                        delay(WIFI_TOGGLE_OPTIMISTIC_PAUSE_TIMEOUT_MS)
+                    else -> return@transformLatest
+                }
+                val actual = withContext(bgDispatcher) {
+                    try {
+                        wifiManager.wifiState
+                    } catch (e: RuntimeException) {
+                        Log.w(TAG, "Could not refresh Wi-Fi state", e)
+                        WifiManager.WIFI_STATE_UNKNOWN
+                    }
+                }
+                // A missing terminal callback must not permanently prevent another request.
+                when (actual) {
+                    WifiManager.WIFI_STATE_ENABLED, WifiManager.WIFI_STATE_DISABLED -> emit(actual)
+                    else -> emit(WifiManager.WIFI_STATE_UNKNOWN)
+                }
+            }
+            .stateIn(scope, SharingStarted.Eagerly, WIFI_STATE_DEFAULT)
+
+    override val isWifiEnabled: StateFlow<Boolean> =
+        radioState
+            .map { it == WifiManager.WIFI_STATE_ENABLED }
             .distinctUntilChanged()
             .onEach { enabled ->
                 // TODO: Find a better way to achieve this cancellation effect without introducing
@@ -519,7 +552,7 @@ constructor(
     override fun enableWifi() = setWifiEnabled(true)
 
     private fun setWifiEnabled(enabled: Boolean) {
-        val state = wifiPickerTrackerInfo.value.state
+        val state = radioState.value
         if (state == WifiManager.WIFI_STATE_ENABLING || state == WifiManager.WIFI_STATE_DISABLING) {
             return
         }
