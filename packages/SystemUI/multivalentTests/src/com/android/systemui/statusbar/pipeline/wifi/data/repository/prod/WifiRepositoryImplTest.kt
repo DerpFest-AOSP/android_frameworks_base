@@ -66,6 +66,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.reset
@@ -1538,6 +1539,27 @@ class WifiRepositoryImplTest : SysuiTestCase() {
 
             assertThat(underTest.wifiToggleState.value).isEqualTo(WifiToggleState.Normal)
             assertThat(underTest.isWifiEnabled.value).isTrue()
+        }
+
+    @Test
+    fun disableWifi_duringScanSetup_preservesPausingAndSkipsScan() =
+        testScope.runTest {
+            collectLastValue(underTest.isWifiEnabled)
+            whenever(wifiManager.setWifiEnabled(true)).thenReturn(true)
+            whenever(wifiManager.setWifiEnabled(false)).thenReturn(true)
+            doAnswer {
+                underTest.disableWifi()
+                null
+            }.whenever(wifiManager).stopRestrictingAutoJoinToSubscriptionId()
+
+            underTest.enableWifi()
+            whenever(wifiPickerTracker.wifiState).thenReturn(WifiManager.WIFI_STATE_ENABLED)
+            getCallback().onWifiStateChanged()
+            testScope.testScheduler.runCurrent()
+
+            verify(wifiManager).setWifiEnabled(false)
+            verify(wifiManager, never()).startScan()
+            assertThat(underTest.wifiToggleState.value).isEqualTo(WifiToggleState.Pausing)
         }
 
     @Test

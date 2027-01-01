@@ -79,6 +79,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -550,7 +551,7 @@ constructor(
                     withTimeoutOrNull(WIFI_TOGGLE_OPTIMISTIC_SCANNING_TIMEOUT_MS) {
                         try {
                             wifiManager.stopRestrictingAutoJoinToSubscriptionId()
-                            wifiManager.startScan()
+                            if (isActive) wifiManager.startScan()
                         } catch (e: RuntimeException) {
                             Log.w(TAG, "Unable to scan for Wi-Fi", e)
                             return@withTimeoutOrNull
@@ -558,7 +559,8 @@ constructor(
                         connectivityRepository.defaultConnections.first { it.isWifiDefault() }
                     }
                 }
-                _wifiToggleState.value = WifiToggleState.Normal
+                // A newer disable may already have published Pausing on another thread.
+                _wifiToggleState.compareAndSet(WifiToggleState.Scanning, WifiToggleState.Normal)
             }
     }
 
